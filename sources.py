@@ -22,15 +22,16 @@ Sources here were verified live. Notable negative results, do not re-add:
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import json
 import pathlib
+import threading
+import time
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import netlib
+from fileio import write_text_atomic
 from netlib import FetchError, Item, clean_text, fetch, parse_feed, title_fingerprint
 
 OK, EMPTY, FAILED = "ok", "empty", "failed"
@@ -502,13 +503,10 @@ def _write_paper_cache(path: pathlib.Path, data: dict) -> None:
         payload = dict(data)
         published = payload.get("published")
         payload["published"] = published.isoformat() if published else None
-        path.write_text(
-            json.dumps({
-                "cached_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-                "data": payload,
-            }),
-            "utf-8",
-        )
+        write_text_atomic(path, json.dumps({
+            "cached_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "data": payload,
+        }))
     except (OSError, TypeError, ValueError):
         pass
 
@@ -706,154 +704,6 @@ def on_this_day(today: dt.date) -> Section:
     )
 
 
-def iter_calendar_sources(path):
-    """(raw line index, entry) for every usable line in calendars.txt.
-
-    The line index exists so a caller that EDITS the file can address the exact
-    line this entry came from. Matching the parsed target back against the raw
-    text is not the same thing: one URL is routinely a prefix of another.
-    """
-    if not path.exists():
-        return
-    for lineno, raw in enumerate(path.read_text("utf-8-sig").splitlines()):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        label = ""
-        if "=" in line and not line.split("=", 1)[0].strip().lower().startswith(("http", "file")):
-            label, _, line = (p.strip() for p in line.partition("="))
-        if not line:
-            continue
-        netlib.register_secret(line)
-        yield lineno, {"label": label, "target": line}
-
-
-def read_calendar_sources(path) -> list[dict]:
-    """Parse calendars.txt: one calendar per line, optional `Label = ` prefix.
-
-    Kept OUT of config.json deliberately. A Google secret ICS URL is a bearer
-    token granting read of the whole calendar forever, and config.json is the
-    file the README tells you to open, edit and paste into a support thread.
-    """
-    return [entry for _, entry in iter_calendar_sources(path)]
-
-
-def _load_calendar_body(target: str, cache_dir) -> tuple[str, str]:
-    """Return (text, provenance). Falls back to cache, but says so."""
-    is_url = target.lower().startswith(("http://", "https://"))
-    if not is_url:
-        p = pathlib.Path(target).expanduser()
-        if not p.exists():
-            raise FetchError(f"file not found: {p.name}")
-        return p.read_text("utf-8-sig", errors="replace"), "file"
-
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha256(target.encode()).hexdigest()[:16]   # never name a cache after the URL
-    cached = cache_dir / f"cal-{key}.ics"
-    try:
-        resp = fetch(target, accept="text/calendar, application/calendar+xml", timeout=25)
-        text = resp.body.decode("utf-8-sig", errors="replace")
-        head = text.lstrip()[:200].upper()
-        if "BEGIN:VCALENDAR" not in head:
-            raise FetchError("response is not a calendar (revoked URL, or a login page?)")
-        if not text.rstrip().upper().endswith("END:VCALENDAR"):
-            raise FetchError("feed is truncated")
-        # Only cache a body that already validated, or a bad response poisons
-        # the one good copy we have.
-        try:
-            cached.write_text(text, "utf-8")
-        except OSError:
-            pass
-        return text, "live"
-    except FetchError:
-        if cached.exists():
-            age = dt.datetime.now() - dt.datetime.fromtimestamp(cached.stat().st_mtime)
-            hours = age.total_seconds() / 3600
-            return cached.read_text("utf-8-sig", errors="replace"), f"cache {hours:.0f}h old"
-        raise
-
-
-def calendar(cfg: dict, today: dt.date, base_dir, horizon_days: int = 0) -> Section:
-    """Today's events across every configured calendar.
-
-    `horizon_days` additionally expands the following N days into
-    `detail["ahead"]`, so the 3x3 section can place a session in genuinely free
-    time. It rides on this fetch deliberately: the feed is already downloaded
-    and parsed here, and a second collector asking the same URL for the same
-    week would double both.
-    """
-    import icslib
-
-    started = _now_ms()
-    sources = read_calendar_sources(base_dir / "calendars.txt")
-    if not sources:
-        return Section("calendar", EMPTY,
-                       reason="no calendars configured — see calendars.txt",
-                       elapsed_ms=_since(started))
-
-    my_emails = {e.lower() for e in (cfg.get("calendar_emails") or []) if e}
-    events, notes, failures, stale = [], [], [], []
-    ahead: dict[dt.date, list[dict]] = {}
-    suspect: list[str] = []
-
-    for src in sources:
-        name = src["label"] or "calendar"
-        try:
-            text, provenance = _load_calendar_body(src["target"], base_dir / "cache")
-        except FetchError as exc:
-            failures.append(f"{name}: {netlib.scrub(str(exc))}")
-            continue
-        if provenance.startswith("cache"):
-            stale.append(f"{name}: {provenance}")
-        try:
-            if horizon_days > 0:
-                span = icslib.events_between(
-                    text, today, today + dt.timedelta(days=horizon_days), my_emails)
-                by_day = span["by_day"]
-                got = {"events": by_day[today], "total_events": span["total_events"],
-                       "problems": span["problems"]}
-                for day, evs in by_day.items():
-                    if day == today:
-                        continue
-                    for ev in evs:
-                        ev["calendar"] = src["label"]
-                    ahead.setdefault(day, []).extend(evs)
-            else:
-                got = icslib.events_on(text, today, my_emails)
-        except icslib.IcsError as exc:
-            failures.append(f"{name}: {netlib.scrub(str(exc))}")
-            continue
-        for ev in got["events"]:
-            ev["calendar"] = src["label"]
-            events.append(ev)
-        if got["problems"]:
-            notes.append(f"{name}: {len(got['problems'])} event(s) unparseable")
-        if got["total_events"] == 0:
-            notes.append(f"{name}: feed contains no events at all — check the URL")
-            # A wrong URL that still returns a valid, empty calendar is the worst
-            # kind of failure here: it looks like a clear week. Recorded so the
-            # 3x3 can qualify a session it placed on the strength of it.
-            suspect.append(name)
-
-    events.sort(key=lambda e: (not e["all_day"],
-                               e["start"] or dt.datetime.min.replace(tzinfo=dt.timezone.utc)))
-    reason = "; ".join(failures + stale + notes)
-
-    # `horizon_days` travels with the result so a consumer can tell "the week is
-    # genuinely free" from "nobody ever looked at the week". Treating those two
-    # alike is how you get told an evening is clear when it was never checked.
-    detail = {"checked": len(sources), "ahead": ahead, "horizon_days": horizon_days,
-              "scanned": not failures, "suspect": suspect, "stale": list(stale)}
-    if failures and not events:
-        return Section("calendar", FAILED, reason=reason, elapsed_ms=_since(started))
-    if not events:
-        # "Nothing scheduled" and "the fetch died" must never look the same.
-        return Section("calendar", EMPTY, reason=reason or "nothing scheduled",
-                       detail=detail, elapsed_ms=_since(started))
-    return Section("calendar", OK, data=events, reason=reason,
-                   detail=detail, elapsed_ms=_since(started))
-
-
 def bank_holiday(today: dt.date, division: str = "england-and-wales", within_days: int = 10) -> Section:
     """Exception-only: reports nothing unless one is close."""
     started = _now_ms()
@@ -894,41 +744,6 @@ def bank_holiday(today: dt.date, division: str = "england-and-wales", within_day
                    elapsed_ms=_since(started))
 
 
-def threexthree(today: dt.date, plan_path=None) -> Section:
-    """The 3x3 plan you wrote, read back and placed on today's calendar.
-
-    The only collector here that touches no network at all, which is the point:
-    the weekly three and the month's topic are commitments you already made, so
-    they must still show on a morning when every feed is down. `collect_sections`
-    keeps it out of the offline short-circuit for that reason.
-    """
-    started = _now_ms()
-    import plan as P
-
-    try:
-        data = P.load(plan_path) if plan_path else dict(P.DEFAULT_PLAN)
-        st = P.status(data, today)
-    except P.PlanError as exc:
-        return Section("threexthree", FAILED, reason=str(exc), elapsed_ms=_since(started))
-    except Exception as exc:  # noqa: BLE001 - see below
-        # Deliberately broad, and not merely defensive: `collect()` runs its jobs
-        # in a pool that turns any escaping exception into a FAILED section, but
-        # the offline path in collect_sections calls this function DIRECTLY. An
-        # AttributeError from a hand-edited plan.json would there take down the
-        # whole brief -- on precisely the morning the network is already gone.
-        return Section("threexthree", FAILED, reason=f"plan.json is malformed: {exc}",
-                       elapsed_ms=_since(started))
-
-    if not st["configured"]:
-        return Section("threexthree", EMPTY,
-                       reason="no plan yet - start one with `dailybrief.py 3x3 init`",
-                       elapsed_ms=_since(started))
-    # Gaps travel on `reason` the way a partly-failed feed group's do, so a
-    # half-filled plan still renders what it has and names what it is missing.
-    return Section("threexthree", OK, data=st, reason="; ".join(st["problems"]),
-                   elapsed_ms=_since(started))
-
-
 # ------------------------------------------------------------------ driver
 
 
@@ -945,11 +760,6 @@ def collect(cfg: dict, today: dt.date, deadline_s: int = 90, base_dir=None) -> d
     units = units_from(cfg.get("units"))
     base = pathlib.Path(base_dir) if base_dir else pathlib.Path(__file__).resolve().parent
     jobs: dict[str, Callable[[], Section]] = {}
-    if "calendar" in enabled:
-        # A week ahead only when the 3x3 needs it to place a session; otherwise
-        # the calendar section expands one day, exactly as it always has.
-        horizon = 7 if "threexthree" in enabled else 0
-        jobs["calendar"] = lambda: calendar(cfg, today, base, horizon_days=horizon)
     if "weather" in enabled and lat is not None and lon is not None:
         jobs["weather"] = lambda: weather(lat, lon, today, units)
 
@@ -971,23 +781,25 @@ def collect(cfg: dict, today: dt.date, deadline_s: int = 90, base_dir=None) -> d
     if "bankholiday" in enabled:
         jobs["bankholiday"] = lambda: bank_holiday(today, cfg.get("bank_holiday_division",
                                                                   "england-and-wales"))
-    if "threexthree" in enabled:
-        jobs["threexthree"] = lambda: threexthree(today, base / "plan.json")
+    finished: dict[str, Section] = {}
 
-    out: dict[str, Section] = {}
-    with ThreadPoolExecutor(max_workers=max(1, len(jobs))) as pool:
-        futures = {pool.submit(fn): key for key, fn in jobs.items()}
-        done, pending = wait(futures, timeout=deadline_s)
-        for fut in done:
-            key = futures[fut]
-            try:
-                out[key] = fut.result()
-            except Exception as exc:  # noqa: BLE001 - a collector bug must not kill the brief
-                out[key] = Section(key, FAILED, reason=f"collector crashed: {exc}")
-        for fut in pending:
-            key = futures[fut]
-            fut.cancel()
-            out[key] = Section(key, FAILED, reason=f"exceeded {deadline_s}s deadline")
+    def run(key: str, job: Callable[[], Section]) -> None:
+        try:
+            finished[key] = job()
+        except Exception as exc:  # noqa: BLE001 - a collector bug must not kill the brief
+            finished[key] = Section(key, FAILED, reason=f"collector crashed: {exc}")
+
+    # Daemon threads, not ThreadPoolExecutor: a pool waits for its workers on
+    # leaving the `with` block and again at interpreter exit, so one stalled
+    # server would hold the whole run past the deadline.
+    threads = [threading.Thread(target=run, args=item, daemon=True) for item in jobs.items()]
+    for t in threads:
+        t.start()
+    end = time.monotonic() + deadline_s
+    for t in threads:
+        t.join(max(0.0, end - time.monotonic()))
+    out = {key: finished.get(key) or Section(key, FAILED, reason=f"exceeded {deadline_s}s deadline")
+           for key in jobs}
 
     if lat is None or lon is None:
         if "weather" in enabled:
@@ -997,8 +809,6 @@ def collect(cfg: dict, today: dt.date, deadline_s: int = 90, base_dir=None) -> d
 
 
 def _now_ms() -> float:
-    import time
-
     return time.monotonic() * 1000
 
 

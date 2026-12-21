@@ -98,70 +98,6 @@ Two safeguards worth knowing:
 
 ---
 
-## Google Calendar
-
-This is the one feature that cannot be credential-free — reading a private
-calendar means proving it is you. It uses Google's **secret iCal URL**, which
-avoids OAuth entirely: no Cloud Console project, no client secret, and no
-refresh token to expire and break the 08:00 run.
-
-Open `calendars.txt`. It has the click-by-click path (Google Calendar →
-Settings → *your calendar* → Integrate calendar → "Secret address in iCal
-format"), then paste the URL on its own line. Check it with:
-
-```bash
-python dailybrief.py calendar
-```
-
-**That URL is a bearer token.** Anyone holding it can read every detail of that
-calendar, forever, without signing in — so it lives in `calendars.txt`, never in
-`config.json`, which is the file you would open, edit and paste into a support
-thread. The program registers it as a secret and scrubs it from the log, the
-toast, `state.json`, the rendered brief, and the payload sent to Claude when the
-Claude engine is on. It is never used to name a cache file.
-
-Two things that surprise people: **one URL is one calendar**, not your account —
-add a line per calendar. And a calendar you merely *subscribe* to has no secret
-address you can use; only the owner has one.
-
-Prefer no URL at all? A plain file path works too, so you can export an `.ics`
-by hand and keep the whole thing offline.
-
-Set `"calendar_emails": ["you@gmail.com"]` in `config.json` so invitations you
-have **declined** are not shown as though you were going.
-
-### What it gets right
-
-Recurrence is the hard part, and most of these fail silently rather than loudly:
-
-- **Cancelled** occurrences and cancelled series are hidden. Showing a meeting
-  that was cancelled is worse than showing nothing.
-- A **moved** occurrence (`RECURRENCE-ID`) appears once, at its new time — not
-  twice, at both.
-- **Declined** invitations are dropped; no attendee information means the event
-  is shown, since absence of data is not a decline.
-- All-day `DTEND` is **exclusive** — a one-day event does not span two.
-- **Timed** multi-day events survive past their first day.
-- `EXDATE` still consumes a `COUNT`, so `COUNT=5` with one exclusion yields four.
-- 29 February yearly events **skip** non-leap years rather than clamping to the 28th.
-- "Second Tuesday", "last Friday", `BYSETPOS`, `INTERVAL`, and UTC-vs-local
-  `UNTIL` all behave.
-- Timezones come from the feed's own `VTIMEZONE` blocks, so BST/GMT is correct
-  **without** an IANA database — which matters, because Windows has none here.
-  A `TZID` with no `VTIMEZONE` is flagged in the brief rather than rendered at a
-  plausible but wrong hour.
-- A `VALARM` inside an event cannot overwrite its parent's `UID` or `SUMMARY`.
-- A truncated feed is rejected, not parsed as a shorter calendar.
-
-Verified against 97 test vectors and 8 real Google-served feeds, the largest
-3.3 MB / 2427 events (181 ms).
-
-Known limits, deliberately: `BYWEEKNO` and `BYYEARDAY` are unsupported, and
-`BYSETPOS` in a `YEARLY` rule applies per-month. Any event using one is flagged
-in the brief rather than silently misreported.
-
----
-
 ## Adding and editing sources
 
 ```bash
@@ -192,112 +128,10 @@ directly — RSS 2.0, Atom and RSS 1.0/RDF all parse.
 
 ---
 
-## The 3×3 plan
-
-The app's 3×3 tab starts with a **Daily · Read & explore** section: your paper's
-abstract and the first climate article from the brief, with source, publication
-date, expandable summaries and reading buttons. Weekly changes and monthly
-topics follow under their own headings. The daily previews also appear in the
-HTML brief, even before a plan is created.
-
-Notifications now show both reading headlines. Expand an Android notification
-to see the summaries and open the brief, paper or climate article directly.
-Windows notifications show the two headlines and open the brief when clicked.
-Previews come from the same collected edition, with no additional fetch. Cached
-paper warnings and the edition date stay visible; missing articles have an
-explicit empty state. After updating, generate a brief once to populate previews.
-
-A learning routine on three timescales. The **daily** tier is already the brief
-itself — *Paper of the day* and *News of the day* are two thirds of it — so what
-this section adds is the two tiers a morning fetch cannot supply.
-
-```bash
-python dailybrief.py 3x3 init
-```
-
-That writes `plan.json` and switches the section on. Then fill it in:
-
-```bash
-python dailybrief.py 3x3 start 2026-09-01
-python dailybrief.py 3x3 topic 1 "Psychoacoustics" --video "Lecture 4|https://..." \
-                                                   --text  "Moore, Psychology of Hearing" \
-                                                   --misc  "Ear-training course|https://..."
-python dailybrief.py 3x3 week "20 min app limit" "Tue/Thu 8-9pm blocked" "call, don't text"
-python dailybrief.py 3x3 score kept retry dropped
-python dailybrief.py 3x3 output "10-minute voice memo on masking"
-python dailybrief.py 3x3 status
-```
-
-**Weekly** — three changes, picked on your review day (`review_day`, default
-Sunday) and run for seven days. When the filed set falls behind the current week
-the brief marks it **stale** and keeps asking, because a review missed on Sunday
-that goes quiet on Monday is a review you will never do.
-
-**Monthly** — three topics, one calendar month each. Week 1 is the lecture
-video, week 2 the long-form text, week 3 the miscellaneous source, week 4 is
-producing an output. Week 4 is the tail of the month rather than a literal seven
-days, so a 31-day month cannot roll into a fifth week with no job. Month
-boundaries are calendar months with the day clamped to the target month's
-length, so a block starting 31 January hands over to its second topic on
-28 February rather than skipping into March.
-
-**The session is placed in real free time.** Each morning the brief scans your
-calendar from now to the day before the next review and offers the first gap at
-least `session_minutes` long inside `day_start`–`day_end` (45 minutes, 08:00–22:00
-by default), naming what it worked around:
-
-> **Session today 08:00–08:45** (45 min, free in your calendar). Around Standup
-> 09:00, Dinner with friends 18:00.
-
-If today is full it rolls to the next day that is not; if the whole week is
-booked it says so rather than inventing a slot. The week costs no extra request —
-`calendar()` expands seven days from the feed it already downloaded, and
-`icslib.events_between` parses that feed once rather than seven times.
-
-Three kinds of event, deliberately treated differently, because conflating any
-two of them books you twice:
-
-- **All-day** entries do not block the day. Most are labels rather than
-  commitments, and one birthday would otherwise wipe out a week. They are named
-  next to the proposal instead, so a genuine "on leave" is visible.
-- **No `DTEND` at all** is a real zero-length instant in RFC 5545, and is treated
-  as one rather than given an invented duration that would swallow an evening.
-- **A `DTEND` the parser had to drop** — a `TZID` with no `VTIMEZONE` (Exchange
-  exports really do emit these), or an end before its start — means the length is
-  *unknown*, not zero. That day is treated as busy from the event onward and the
-  event is named, because the alternative is offering you a slot inside a
-  fourteen-hour workshop.
-
-Anything that makes a proposal doubtful is said out loud beside it: a calendar
-served from cache, a feed that returned no events at all, or an event whose
-length could not be determined.
-
-The rule that matters: **an unchecked calendar is never reported as a free one.**
-No calendar connected, a failed fetch, or an offline morning all say the session
-could not be placed — because "your evening is free" is a claim, and making it
-from missing data is exactly the double-booking this is meant to prevent.
-
-Two further refusals, both the same principle:
-
-- **An empty slot is reported empty.** A topic with no sources says it has none
-  and names the command that fixes it. It never shows a blank where a source
-  should be, and `plan.example.json` ships with no topic names for the same
-  reason — nobody's plan should start with a subject they did not choose.
-- **A stale week is never shown as current.** Last week's three appear with
-  their filing date and a review prompt, not as though you picked them today.
-
-`plan.json` is gitignored like `config.json`; `plan.example.json` documents every
-field. Nothing here is fetched, so it is the one section that still renders on a
-morning the network is down — which is also the morning you most want to see
-what you committed to.
-
----
-
 ## What's in it
 
 | Section | Source | Cost |
 |---|---|---|
-| Calendar | Your ICS feeds (see below), with end times and durations | see below |
 | Weather | Open-Meteo forecast (`timezone=auto`) | keyless |
 | Science | Phys.org + Guardian Science RSS, 3 items | keyless |
 | Climate | Carbon Brief RSS, 2 items on a week's window — it publishes every few days, not daily | keyless |
@@ -306,7 +140,6 @@ what you committed to.
 | Tech | Hacker News via Algolia, 1 request | keyless |
 | Paper of the day | newest arXiv submission in `paper_categories` (default `eess.AS`, `cs.SD`) | keyless |
 | News of the day | one story + standfirst from `featured_feed` (default Guardian Long Read) | keyless |
-| 3×3 | your `plan.json`: this week's three changes, this month's topic and its source, and a session placed in free calendar time | local (rides on the calendar fetch) |
 | On this day | Wikimedia on-this-day feed | keyless |
 | Bank holiday | GOV.UK, **only** if one is within 10 days | keyless |
 
@@ -327,8 +160,7 @@ sections say so instead of disappearing.
 Two controls in the mock are deliberately **not** ported, because nothing sits
 behind either: the nav bar's "Edit" button (there is no editing surface) and the
 paper card's "Save" pill (nothing saves). The row chevron is kept only on rows
-that really are links, so calendar rows — which carry no URL — do not pretend to
-open anything.
+that really are links.
 
 The **Refresh** button works from the static page: it fires `dailybrief:refresh`
 (the same protocol the toast uses), which regenerates `latest.html` in place;
@@ -350,7 +182,8 @@ It has **two triggers**: daily at 08:00, and once at logon (3 minutes in).
 2026-08-14 an unexpected shutdown left the PC off at 08:00 and no catch-up
 fired — hence the logon trigger, which is the real safety net. It costs nothing
 on a normal day: `run` skips when today's brief already exists, and only
-`--force` regenerates.
+`--force` regenerates. A run that failed, or that fetched nothing because the
+machine was offline, does not count: the next unforced run tries again.
 
 Change the time by re-running the installer — it is idempotent:
 
@@ -366,7 +199,6 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Time 07:15
 |---|---|
 | `dailybrief.py setup "City" --country GB` | Resolve and store your location |
 | `dailybrief.py run --force --open` | Generate now and open the window |
-| `dailybrief.py 3x3 status` | Where you are in the 3×3 plan (`init`, `start`, `topic`, `week`, `score`, `output`) |
 | `dailybrief.py check` | Hit every source, report what worked and how fast |
 | `dailybrief.py status` | Engine, location, sections, last run |
 | `dailybrief.py open` | Reopen the most recent brief |
@@ -441,12 +273,11 @@ quietly starts 403ing visible on the morning it happens.
 python tests\run_all.py
 ```
 
-Five suites, ~380 checks: the markdown renderer, the failure-mode hardening
-(feed parsing, encodings, tri-state sections), location/units settings, the
-ICS/recurrence engine, and the 3×3 plan (month-boundary arithmetic, stale-week
-detection, free-time placement across DST and overnight events, both renderers).
-Run them after changing anything in `netlib.py`, `icslib.py`, `sources.py`,
-`plan.py` or the renderer.
+Five suites: the markdown renderer, the failure-mode hardening (feed parsing,
+encodings, tri-state sections), location/units settings, notification previews,
+and regressions (retries, config safety, network errors, the run deadline). The
+location suite needs the network. Run them after changing anything in
+`netlib.py`, `sources.py` or the renderer.
 
 ## Packaged builds
 
@@ -514,21 +345,8 @@ the two options are mutually exclusive here: AGP rejects `ndk.abiFilters`
 alongside `splits.abi`, and Chaquopy requires `ndk.abiFilters`. A flavour has its
 own `abiFilters`, which satisfies both.
 
-Three tabs:
-
-- **Brief** — the generated page, and the city.
-- **3×3** — the whole plan, editable on the phone: topics and their three
-  sources, this week's three changes and their kept/retry/dropped verdicts, the
-  month's output, the start date, review day and session length. Every rule
-  about month blocks, stale weeks and which source a week is due stays in
-  `plan.py`; the screen only moves values across.
-- **Calendars** — connect an iCal/ICS feed, test it, remove it. This is what
-  fills in *Today's calendar* and lets the 3×3 session land in real free time.
-
-A secret iCal address is a permanent bearer token for the whole calendar, so the
-UI never shows one back. A connected calendar is listed as its host and last few
-characters (`calendar.google.com · ends c3f1`) — enough to tell two apart, not
-enough to read either. `webcal://` addresses are rewritten to `https://`.
+The app is one screen: the generated page, with buttons to change the city and
+to generate a fresh brief.
 
 There is no offline story and no push: it fetches when it runs, exactly like the
 desktop builds.

@@ -47,7 +47,6 @@ ICON_PATH = BASE / "icon.png"
 ICO_PATH = BASE / "icon.ico"
 LATEST_HTML = BRIEFS_DIR / "latest.html"
 
-AUMID = "Local.DailyBrief"
 LAUNCH_URI = "dailybrief:open"
 
 # Windows: keep the child process from flashing a console window under pythonw.
@@ -80,16 +79,13 @@ DEFAULT_CONFIG = {
     # A feed section only renders if it is named here, so this list must stay in
     # step with the sections used by DEFAULT_FEEDS -- otherwise a fresh install
     # fetches nothing from them and the brief silently ships without them.
-    "sections": ["calendar", "threexthree", "weather", "science", "climate", "nature",
-                 "film", "tech", "paper", "featured", "onthisday", "bankholiday"],
+    "sections": ["weather", "science", "climate", "nature", "film", "tech", "paper",
+                 "featured", "onthisday", "bankholiday"],
     # Paper of the day: newest arXiv submission in these categories.
     "paper_categories": ["eess.AS", "cs.SD"],
     # News of the day: one story with its standfirst, from a single-story feed.
     "featured_feed": {"name": "Long Read",
                       "url": "https://www.theguardian.com/news/series/the-long-read/rss"},
-    # Your own addresses, so declined invitations are not shown as if you were
-    # going. Not secret -- the calendar URLs live in calendars.txt.
-    "calendar_emails": [],
     "feeds": None,                    # None -> sources.DEFAULT_FEEDS
     "section_titles": {},             # override a section heading, e.g. {"audio": "Audio & DSP"}
     "tech_items": 2,
@@ -164,14 +160,6 @@ class BriefError(Exception):
 def log(msg: str) -> None:
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    # Every string on its way out gets scrubbed: a calendar URL is a bearer
-    # token, and the log is the easiest place for one to end up.
-    try:
-        import netlib
-
-        msg = netlib.scrub(msg)
-    except ImportError:
-        pass
     line = f"[{stamp}] {msg}\n"
     try:
         if LOG_PATH.exists() and LOG_PATH.stat().st_size > 512 * 1024:
@@ -203,6 +191,10 @@ def read_json(path: Path) -> dict:
     return data
 
 
+# Sections this app used to have. An older config.json may still name them.
+RETIRED_SECTIONS = ("calendar", "threexthree")
+
+
 def load_config() -> dict:
     cfg = dict(DEFAULT_CONFIG)
     if CONFIG_PATH.exists():
@@ -219,6 +211,7 @@ def load_config() -> dict:
                 cfg[key] = merged
             else:
                 cfg[key] = value
+        cfg["sections"] = [s for s in (cfg.get("sections") or []) if s not in RETIRED_SECTIONS]
     _adopt_new_default_sections(cfg)
     return cfg
 
@@ -263,12 +256,6 @@ def _adopt_new_default_sections(cfg: dict) -> None:
 
 
 def save_state(**kw) -> None:
-    try:
-        import netlib
-
-        kw = {k: (netlib.scrub(v) if isinstance(v, str) else v) for k, v in kw.items()}
-    except ImportError:
-        pass
     state = {}
     if STATE_PATH.exists():
         try:
@@ -550,8 +537,7 @@ def markdown_to_html(md: str) -> str:
 # one edit changes every instance. Two controls in the mock are not ported
 # either, both because nothing behind them exists: the "Edit" nav button (there
 # is no editing surface) and the paper card's "Save" pill (nothing saves). A
-# control that does nothing is worse than an absent one. The row chevron is kept
-# only on rows that really are links -- calendar rows have no URL to open.
+# control that does nothing is worse than an absent one.
 #
 # The whole nav bar is desktop-only, and sticky only there.
 #
@@ -704,30 +690,13 @@ code {{ font-family: var(--mono); font-size: 0.86em; background: var(--group-2);
 .wx-stat .v {{ font-size: 17px; letter-spacing: -0.4px; overflow-wrap: normal; }}
 .nb {{ white-space: nowrap; }}
 
-/* ---- calendar ---- */
-.ev {{ grid-template-columns: 66px 3px minmax(0, 1fr); }}
-.ev-time {{ display: grid; gap: 1px; font-variant-numeric: tabular-nums; }}
-.ev-time .s {{ font-size: 17px; line-height: 21px; letter-spacing: -0.4px; }}
-.ev-time .e {{ font-size: 13px; line-height: 17px; letter-spacing: -0.08px; color: var(--label-2); }}
-.ev-bar {{ align-self: stretch; border-radius: 1.5px; background: var(--tint); }}
-.ev-bar.allday {{ background: var(--orange); }}
-
 /* ---- story rows ---- */
 .story {{ grid-template-columns: minmax(0, 1fr) auto; }}
-/* ---- numbered rows (the weekly three) ---- */
-.n3 {{ grid-template-columns: auto minmax(0, 1fr); }}
-.num {{
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; border-radius: 11px; background: var(--tint); color: #fff;
-  font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; flex: none;
-}}
-
 /* ---- feature cards ---- */
 .kicker {{ margin: 0 0 6px; font-size: 12px; line-height: 16px; color: var(--tint); font-variant-numeric: tabular-nums; }}
 .card-title {{ display: block; font-size: 20px; line-height: 25px; font-weight: 600; letter-spacing: -0.45px; color: var(--label); text-decoration: none; text-wrap: pretty; }}
 a.card-title:hover {{ color: var(--tint); }}
 .card-body {{ margin: 8px 0 0; font-size: 15px; line-height: 21px; letter-spacing: -0.24px; color: var(--label-2); text-wrap: pretty; }}
-.card-foot {{ margin: 12px 0 0; font-size: 12px; line-height: 16px; color: var(--label-3); }}
 .actions {{ display: flex; align-items: center; gap: 10px; margin-top: 14px; }}
 .pill {{
   display: inline-flex; align-items: center; justify-content: center; height: 34px;
@@ -930,29 +899,6 @@ def compose_markdown(cfg: dict, today: dt.date, secs: dict, notices: list[str]) 
     if head:
         out.extend(head + [""])
 
-    # --- Calendar, first: it is the thing you open the brief for ------------
-    calsec = secs.get("calendar")
-    if calsec is not None:
-        out.append("## Today's calendar")
-        if calsec.usable:
-            for ev in calsec.data:
-                when = "all day" if ev["all_day"] else f"{ev['start']:%H:%M}"
-                title = ev["summary"] or "(no title)"
-                label = f" · {ev['calendar']}" if ev.get("calendar") else ""
-                flag = f"  *[{'; '.join(ev['warnings'])}]*" if ev.get("warnings") else ""
-                out.append(f"- **{when}** — {title}{label}{flag}")
-            if calsec.reason:
-                out.append(f"- *{calsec.reason}*")
-        elif calsec.status == S.EMPTY:
-            # Three distinct outcomes, never one ambiguous blank.
-            if "no calendars configured" in calsec.reason:
-                out.append("*No calendar connected — see `calendars.txt`.*")
-            else:
-                out.append(f"*Nothing scheduled.{' ' + calsec.reason if calsec.reason else ''}*")
-        else:
-            out.append(f"*Calendar unavailable — {calsec.reason}*")
-        out.append("")
-
     # --- Today --------------------------------------------------------------
     out.append("## Today")
     if w is None:
@@ -989,67 +935,6 @@ def compose_markdown(cfg: dict, today: dt.date, secs: dict, notices: list[str]) 
     elif bh and bh.status == S.FAILED:
         out.append(f"*Bank holidays unavailable — {bh.reason}*")
     out.append("")
-
-    # --- 3x3 ----------------------------------------------------------------
-    tx = secs.get("threexthree")
-    if tx is not None:
-        import plan as P
-
-        out.append("## 3x3")
-        if tx.usable:
-            st = tx.data
-            blk, state = st.get("block"), st.get("block_state")
-            if state == "active":
-                left_txt = _days_left_text(blk["days_left"])
-                out.append(f"**{blk['name']}** — month {blk['number']} of {blk['topic_count']}, "
-                           f"week {blk['week']}, {left_txt}.")
-                if blk["due"] == "output":
-                    out.append("- **This week: produce the output.** "
-                               + ("Already done." if blk["output_done"] else
-                                  "Ten minutes, one sitting, no editing."))
-                else:
-                    src = blk["source"]
-                    label = P.SLOT_LABELS.get(blk["due"], blk["due"])
-                    if src:
-                        out.append(f"- **This week: {label}** — {_md_link(src['title'], src['url'])}")
-                    else:
-                        out.append(f"- **This week: {label}** — *nothing lined up for this slot.*")
-                out.append(f"- Output due by {blk['month_end']:%a %d %b}.")
-            elif state == "not_started":
-                out.append(f"Block starts {blk['starts']:%a %d %b}.")
-            elif state == "finished":
-                out.append(f"Block finished {blk['ended']:%d %b} — pick three new topics.")
-
-            ses = st.get("session")
-            if ses and state == "active":
-                if not ses.get("checked"):
-                    out.append(f"- *Session not placed — {ses['why']}.*")
-                elif ses.get("found"):
-                    out.append(f"- **Session {_session_when(ses['start'], ses['end'], today)}** "
-                               f"({ses['minutes']} min, free in your calendar).")
-                    if ses.get("caveat"):
-                        out.append(f"  - *{ses['caveat']}.*")
-                else:
-                    out.append(f"- **No free {ses['minutes']}-minute window** before "
-                               f"{ses['until']:%a %d %b}.")
-                    if ses.get("caveat"):
-                        out.append(f"  - *{ses['caveat']}.*")
-
-            wk = st["weekly"]
-            if wk["changes"]:
-                stale = " *(last week's — due for review)*" if wk["stale"] else ""
-                out.append(f"\nThis week's three{stale}:")
-                for i, change in enumerate(wk["changes"], 1):
-                    out.append(f"{i}. {change}")
-            if wk["review_due"]:
-                out.append(f"\n*{wk['review_day'].title()} review — score these and pick three new ones.*")
-            if tx.reason:
-                out.append(f"\n*{tx.reason}*")
-        elif tx.status == S.EMPTY:
-            out.append(f"*{tx.reason}*")
-        else:
-            out.append(f"*3x3 plan unavailable — {tx.reason}*")
-        out.append("")
 
     # --- Feed sections, in the order the feeds are configured ---------------
     titles = dict(DEFAULT_SECTION_TITLES, **(cfg.get("section_titles") or {}))
@@ -1105,9 +990,7 @@ def compose_markdown(cfg: dict, today: dt.date, secs: dict, notices: list[str]) 
     else:
         out.append(f"Sources {ok}/{total} OK")
 
-    import netlib
-
-    return netlib.scrub("\n".join(out).strip())
+    return "\n".join(out).strip()
 
 
 def _location_fingerprint(loc: dict) -> str:
@@ -1190,34 +1073,12 @@ def _esc(s) -> str:
     return htmllib.escape(str(s or ""), quote=True)
 
 
-def _duration_text(start, end) -> str:
-    if start is None or end is None or end <= start:
-        return ""
-    mins = int((end - start).total_seconds() // 60)
-    if mins < 60:
-        return f"{mins} min"
-    h, m = divmod(mins, 60)
-    return f"{h} hr" if m == 0 else f"{h} hr {m:02d}"
-
-
-def _session_when(start: dt.datetime, end: dt.datetime, today: dt.date) -> str:
-    """'today 20:15-21:00' / 'tomorrow ...' / 'Thu 21 Aug ...'."""
-    day = start.date()
-    delta = (day - today).days
-    label = "today" if delta == 0 else ("tomorrow" if delta == 1 else f"{start:%a %d %b}")
-    return f"{label} {start:%H:%M}–{end:%H:%M}"
-
-
 # Wording shared by compose_markdown and compose_page. Both renderers said these
 # two things in identical words already; keeping one copy means they cannot drift
 # apart later. Only the wording is shared -- the footer stays per-renderer on
 # purpose, because merging it would change one renderer's failure text.
 def _when_phrase(days: int) -> str:
     return "today" if days == 0 else ("tomorrow" if days == 1 else f"in {days} days")
-
-
-def _days_left_text(left: int) -> str:
-    return "last day" if left == 0 else f"{left} day{'s' if left != 1 else ''} left"
 
 
 def _section(*parts: str, title: str = "", dot: str = "") -> str:
@@ -1248,15 +1109,6 @@ def _unavail(reason: str) -> str:
     return _empty(f"Unavailable — {reason}")
 
 
-def _link_or_text(html_title: str, url: str, cls: str) -> str:
-    """A title is an anchor only when there is somewhere to go. plan.safe_url
-    already blanks a `javascript:` source, so an unlinkable title must still
-    render -- as text."""
-    if url:
-        return f'<a class="{cls}" href="{_esc(url)}" rel="noopener noreferrer">{html_title}</a>'
-    return f'<span class="{cls}">{html_title}</span>'
-
-
 def compose_page(cfg: dict, today: dt.date, secs: dict, notices: list[str],
                  stats: dict, tldr: str) -> str:
     """Render collected sections straight into the design's layout.
@@ -1266,7 +1118,6 @@ def compose_page(cfg: dict, today: dt.date, secs: dict, notices: list[str],
     ok/empty/failed distinction the mock had no reason to carry.
     """
     import netlib
-    import plan as P
     import sources as S
 
     B: list[str] = []
@@ -1330,173 +1181,6 @@ def compose_page(cfg: dict, today: dt.date, secs: dict, notices: list[str],
         B.append(_section(_unavail(w.reason), bh_note, title="Weather"))
     elif bh_note:
         B.append(_section(bh_note))
-
-    # --- Calendar ------------------------------------------------------------
-    cal = secs.get("calendar")
-    if cal is not None:
-        if cal.usable:
-            rows = []
-            for ev in cal.data:
-                meta_bits = [b for b in (ev.get("calendar"),) if b]
-                if ev["all_day"]:
-                    s_txt, e_txt = "All day", ""
-                    if ev.get("last_day") and ev["last_day"] != today:
-                        e_txt = f"to {ev['last_day']:%d %b}"
-                        meta_bits.append("multi-day")
-                    bar = " allday"
-                else:
-                    s_txt = f"{ev['start']:%H:%M}"
-                    e_txt = f"{ev['end']:%H:%M}" if ev.get("end") else ""
-                    dur = _duration_text(ev.get("start"), ev.get("end"))
-                    if dur:
-                        meta_bits.append(dur)
-                    bar = ""
-                # A warning is why a row may be wrong; it belongs on the row,
-                # and the meta line is the only place the design has for it.
-                if ev.get("warnings"):
-                    meta_bits.append("; ".join(ev["warnings"]))
-                meta = " · ".join(meta_bits)
-                rows.append(
-                    '<div class="row ev"><span class="ev-time">'
-                    f'<span class="s">{_esc(s_txt)}</span>'
-                    + (f'<span class="e">{_esc(e_txt)}</span>' if e_txt else "")
-                    + f'</span><span class="ev-bar{bar}"></span>'
-                    f'<span class="body"><span class="t">{_esc(ev["summary"] or "(no title)")}</span>'
-                    + (f'<span class="m">{_esc(meta)}</span>' if meta else "")
-                    + "</span></div>"
-                )
-            B.append(_section(f'<div class="list">{"".join(rows)}</div>',
-                              _note(_esc(cal.reason)) if cal.reason else "",
-                              title="Calendar"))
-        elif cal.status == S.EMPTY:
-            if "no calendars configured" in cal.reason:
-                body = _empty("No calendar connected — see calendars.txt.")
-            else:
-                body = _empty("Nothing scheduled."
-                              + (" " + cal.reason if cal.reason else ""))
-            B.append(_section(body, title="Calendar"))
-        else:
-            B.append(_section(_unavail(cal.reason), title="Calendar"))
-
-    # --- 3x3 ------------------------------------------------------------------
-    tx = secs.get("threexthree")
-    if tx is not None:
-        parts: list[str] = []
-        from previews import reading_previews
-        readings = reading_previews(secs, today.isoformat())
-        parts.append('<p class="kicker">Daily · Read &amp; explore</p>')
-        for key, label in (("paper", "Paper of the day"), ("climate", "Top climate article")):
-            preview = readings[key]
-            parts.append(
-                '<div class="card">'
-                f'<p class="kicker">{label}</p>'
-                + _link_or_text(_esc(preview["title"] or "No preview available"), preview["url"], "card-title")
-                + f'<p class="card-body">{_esc(preview["summary"] or preview["note"])}</p>'
-                + f'<p class="card-foot">{_esc(" · ".join(filter(None, [preview["source"], preview["published"][:10], preview["note"] if preview["title"] else ""])))}</p>'
-                + '</div>'
-            )
-        parts.append('<p class="kicker">Monthly · Go deeper</p>')
-        if tx.usable:
-            st = tx.data
-            blk, state = st.get("block"), st.get("block_state")
-            if state == "active":
-                due = blk["due"]
-                kicker = (f'Month {blk["number"]} of {blk["topic_count"]} · week {blk["week"]}'
-                          f' · {blk["name"]} · {_days_left_text(blk["days_left"])}')
-                if due == "output":
-                    done = blk["output_done"]
-                    parts.append(
-                        f'<div class="card"><p class="kicker">{_esc(kicker)}</p>'
-                        f'<span class="card-title">'
-                        f'{"Output produced" if done else "Produce the output"}</span>'
-                        '<p class="card-body">'
-                        + ("Done — this month is closed."
-                           if done else
-                           "Ten minutes, one sitting, no editing. Explain it as if to a friend; "
-                           "where you stall is what did not land. Mark it with "
-                           "<code>dailybrief.py 3x3 output</code>.")
-                        + f'</p><p class="card-foot">Month ends {blk["month_end"]:%a %d %b}</p></div>'
-                    )
-                else:
-                    src = blk["source"]
-                    label = P.SLOT_LABELS.get(due, due)
-                    if src:
-                        title_html = _link_or_text(_esc(src["title"]), src["url"], "card-title")
-                        pill = (f'<div class="actions"><a class="pill" href="{_esc(src["url"])}" '
-                                'rel="noopener noreferrer">Open</a></div>') if src["url"] else ""
-                    else:
-                        title_html = ('<span class="card-title">Nothing lined up for this '
-                                      "week's slot</span>")
-                        pill = ""
-                    parts.append(
-                        f'<div class="card"><p class="kicker">{_esc(kicker)}</p>'
-                        + title_html
-                        + f'<p class="card-body">This week: {_esc(label)}.'
-                        + ("" if src else
-                           " Add it with <code>dailybrief.py 3x3 topic</code> — "
-                           "the week has a job and no source to do it with.")
-                        + f'</p><p class="card-foot">Output due by '
-                          f'{blk["month_end"]:%a %d %b}</p>{pill}</div>'
-                    )
-            elif state == "not_started":
-                parts.append(_note(f'Block starts {blk["starts"]:%a %d %b} — '
-                                   f'{blk["topic_count"]} topic'
-                                   f'{"s" if blk["topic_count"] != 1 else ""} lined up.'))
-            elif state == "finished":
-                parts.append(_note(f'<strong>Block finished</strong> {blk["ended"]:%d %b}. '
-                                   "Pick three new topics and set a new start date."))
-
-            ses = st.get("session")
-            if ses and state == "active":
-                if not ses.get("checked"):
-                    parts.append(_note(f'Session not placed — {_esc(ses["why"])}.'))
-                elif ses.get("found"):
-                    when = _session_when(ses["start"], ses["end"], today)
-                    taken = ", ".join(f'{t} {s.astimezone():%H:%M}' for s, _e, t in ses["clashes"][:2])
-                    tail = f" Around {_esc(taken)}." if taken else ""
-                    if ses.get("all_day"):
-                        tail += f' Note: {_esc(", ".join(ses["all_day"][:2]))} all day.'
-                    if ses.get("caveat"):
-                        tail += f' {_esc(ses["caveat"])}.'
-                    parts.append(_note(f'<strong>Session {_esc(when)}</strong> '
-                                       f'({ses["minutes"]} min, free in your calendar).{tail}'))
-                else:
-                    tail = f' {_esc(ses["caveat"])}.' if ses.get("caveat") else ""
-                    parts.append(_note(f'<strong>No free {ses["minutes"]}-minute window</strong> '
-                                       f'before {ses["until"]:%a %d %b}. '
-                                       f"Something has to give — or shorten the session.{tail}"))
-
-            wk = st["weekly"]
-            parts.append('<p class="kicker">Weekly · Three changes</p>')
-            if wk["changes"]:
-                rows = []
-                for i, change in enumerate(wk["changes"], 1):
-                    stale = (f'week of {wk["week_of"]:%d %b}'
-                             if wk["stale"] and wk["week_of"] else "")
-                    rows.append(
-                        f'<div class="row n3"><span class="num">{i}</span>'
-                        f'<span class="body"><span class="t">{_esc(change)}</span>'
-                        + (f'<span class="m">{_esc(stale)}</span>' if stale else "")
-                        + "</span></div>"
-                    )
-                parts.append(f'<div class="list">{"".join(rows)}</div>')
-            if wk["review_due"]:
-                if not wk["changes"]:
-                    prompt = "No three on file. Pick three changes for the week"
-                elif wk["stale"]:
-                    prompt = ("Last week's three are still showing — score them and pick "
-                              "three new ones")
-                else:
-                    prompt = f"{wk['review_day'].title()} review — score these and pick three new ones"
-                parts.append(_note(f'<strong>{_esc(prompt)}:</strong> '
-                                   '<code>dailybrief.py 3x3 week "..." "..." "..."</code>'))
-            if tx.reason:
-                parts.append(_note(_esc(tx.reason)))
-        elif tx.status == S.EMPTY:
-            parts.append(_empty(tx.reason))
-        else:
-            parts.append(_unavail(tx.reason))
-        B.append(_section(*parts, title="3×3"))
 
     # --- Feed sections (Headlines, Audio & DSP, ...) -------------------------
     titles = dict(DEFAULT_SECTION_TITLES, **(cfg.get("section_titles") or {}))
@@ -1619,12 +1303,7 @@ def compose_page(cfg: dict, today: dt.date, secs: dict, notices: list[str],
         bits[0] = f"{ok} of {total} sources OK — failed: " + ", ".join(broken)
     if took:
         bits.append(f"built in {took:.1f}s")
-    # Only claim credential-freedom when it is true: a calendar URL is one.
-    has_cal_url = any(
-        s["target"].lower().startswith("http")
-        for s in S.read_calendar_sources(BASE / "calendars.txt")
-    )
-    if stats.get("engine", "local") == "local" and not has_cal_url:
+    if stats.get("engine", "local") == "local":
         bits.append("no credentials")
     B.append(_section(f'<p class="status{" bad" if broken else ""}">'
                       f'{_esc(" · ".join(bits))}</p>'))
@@ -1633,7 +1312,7 @@ def compose_page(cfg: dict, today: dt.date, secs: dict, notices: list[str],
     loc_label = ((cfg.get("location") or {}).get("label") or "").split(",")[0]
     subtitle = (f'<p>{_esc(loc_label or "Location not set")} · '
                 f'{dt.datetime.now():%H:%M}</p>')
-    return netlib.scrub(PAGE.format(
+    return PAGE.format(
         nav=NAV_HTML,
         sticky=NAV_STICKY,
         title=_esc(f"Daily Brief - {heading}"),
@@ -1641,87 +1320,7 @@ def compose_page(cfg: dict, today: dt.date, secs: dict, notices: list[str],
         subtitle=subtitle,
         body="\n".join(B),
         generated=dt.datetime.now().isoformat(timespec="seconds"),
-    ))
-
-
-def attach_session(secs: dict, today: dt.date, now: dt.datetime | None = None) -> None:
-    """Place this week's 3x3 session in genuinely free calendar time.
-
-    Runs after collection rather than inside the collector because it needs the
-    calendar and the plan at once, and those are fetched in parallel.
-
-    The rule that matters: an unchecked calendar is never reported as a free
-    one. If no calendar is connected, or the fetch failed, or the week was
-    never expanded, the section says it could not check -- because "your
-    Thursday evening is free" is a claim, and claiming it from missing data is
-    exactly the double-booking this is meant to prevent.
-    """
-    import plan as P
-    import sources as S
-
-    tx = secs.get("threexthree")
-    if tx is None or not tx.usable or not isinstance(tx.data, dict):
-        return
-    st = tx.data
-    if st.get("block_state") != "active":
-        return
-
-    cal = secs.get("calendar")
-    detail = (cal.detail if cal is not None else None) or {}
-    if cal is None:
-        st["session"] = {"checked": False, "why": "the calendar section is switched off"}
-        return
-    if cal.status == S.FAILED:
-        st["session"] = {"checked": False,
-                         "why": f"the calendar could not be read ({cal.reason[:60]})"
-                                if cal.reason else "the calendar could not be read"}
-        return
-    if not detail.get("checked"):
-        # Nothing configured is EMPTY, not FAILED, and the two must not read
-        # alike. detail['checked'] is the count of configured sources -- more
-        # robust than grepping cal.reason, and it does not couple two modules
-        # by a string. sources.calendar() returns that case with no detail at
-        # all, so `scanned` is None there and the FAILED wording used to win.
-        st["session"] = {"checked": False, "why": "no calendar is connected — see calendars.txt"}
-        return
-    if not detail.get("scanned") or not detail.get("horizon_days"):
-        st["session"] = {"checked": False,
-                         "why": f"the calendar could not be read ({cal.reason[:60]})"
-                                if cal.reason else "the calendar could not be read"}
-        return
-
-    now = now or dt.datetime.now().astimezone()
-    days = {today: list(cal.data) if cal.usable else []}
-    for day, evs in (detail.get("ahead") or {}).items():
-        days[day] = list(evs)
-
-    # Only up to the day before the next review, since the week's job rolls
-    # over then; and never past what the calendar was actually asked for.
-    this_week = st["weekly"]["this_week"]
-    until = min(this_week + dt.timedelta(days=6),
-                today + dt.timedelta(days=int(detail["horizon_days"])))
-    found = P.propose_session(days, st.get("settings") or {}, now, until)
-    found["checked"] = True
-    found["until"] = until
-    # Everything that could make this proposal wrong, said out loud. A slot is
-    # still offered -- refusing to suggest anything is not more honest -- but
-    # never as a bare claim when the data behind it is doubtful.
-    caveats = []
-    suspect = detail.get("suspect") or []
-    if suspect:
-        # A wrong URL that still returns a valid, empty calendar reads as a
-        # gloriously free week.
-        caveats.append(f"{', '.join(suspect[:2])} returned no events at all — "
-                       f"if that is wrong, so is this")
-    if detail.get("stale"):
-        caveats.append("working from a cached calendar, so a booking made since "
-                       "may be missing")
-    if found.get("unknown_length"):
-        caveats.append(f"{', '.join(found['unknown_length'][:2])} has no usable end time, "
-                       f"so the rest of that day is treated as busy")
-    if caveats:
-        found["caveat"] = "; ".join(caveats)
-    st["session"] = found
+    )
 
 
 def collect_sections(cfg: dict, today: dt.date) -> tuple[dict, list[str]]:
@@ -1735,16 +1334,8 @@ def collect_sections(cfg: dict, today: dt.date) -> tuple[dict, list[str]]:
     if not reachable:
         # A captive portal returns HTTP 200 with a login page for every request,
         # so without this check the brief looks merely quiet rather than broken.
-        notices.append(f"OFFLINE — {why}. Nothing fetched today; your 3x3 plan is local.")
-        offline = {k: S.Section(k, S.FAILED, reason=why)
-                   for k in (cfg.get("sections") or []) if k != "threexthree"}
-        # The plan is read off disk, so it is the one section an outage cannot
-        # take away -- and the one most worth seeing on a morning with no feeds.
-        if "threexthree" in (cfg.get("sections") or []):
-            offline["threexthree"] = S.threexthree(today, BASE / "plan.json")
-            # Says "could not check" rather than proposing a slot: offline, the
-            # calendar is exactly the thing we cannot see.
-            attach_session(offline, today)
+        notices.append(f"OFFLINE — {why}. Nothing fetched today.")
+        offline = {k: S.Section(k, S.FAILED, reason=why) for k in (cfg.get("sections") or [])}
         return offline, notices
 
     # Only after we know the network is usable: a hand-edited city or postcode
@@ -1754,11 +1345,10 @@ def collect_sections(cfg: dict, today: dt.date) -> tuple[dict, list[str]]:
     if loc_problem:
         notices.append(loc_problem)
 
-    # base_dir explicitly: collect() otherwise resolves plan.json and the paper
+    # base_dir explicitly: collect() otherwise resolves the paper
     # cache next to sources.py, which stops being the data directory the moment
     # the code and the user's files are not in the same place.
     secs = S.collect(cfg, today, int(cfg.get("deadline_seconds", 90)), base_dir=BASE)
-    attach_session(secs, today)
 
     skew = netlib.clock_skew_minutes()
     if skew is not None and skew > 10:
@@ -1779,14 +1369,10 @@ def sections_to_json(secs: dict) -> str:
             return dict(o.__dict__)
         return str(o)
 
-    import netlib
-
     payload = {
         k: {"status": s.status, "reason": s.reason, "data": s.data} for k, s in sorted(secs.items())
     }
-    # This whole blob is sent to Claude when engine is claude/auto, so it is the
-    # last place a calendar URL may survive.
-    return netlib.scrub(json.dumps(payload, default=enc, ensure_ascii=False, indent=2))
+    return json.dumps(payload, default=enc, ensure_ascii=False, indent=2)
 
 
 def build_prompt(cfg: dict, secs: dict, notices: list[str], today: dt.date) -> str:
@@ -1981,11 +1567,9 @@ def generate(cfg: dict, today: dt.date) -> tuple[str, dict, dict]:
 
 def send_toast(title: str, body: str, *, launch: str = LAUNCH_URI, attribution: str = "") -> bool:
     """Notify the user however this platform does it. False means they were not told."""
-    import netlib
-
     return platform_shim.notify(
-        netlib.scrub(title),
-        netlib.scrub(body),
+        title,
+        body,
         launch=launch,
         attribution=attribution,
         icon=ICON_PATH,
@@ -2186,6 +1770,11 @@ def prune_old(keep_days: int, today: dt.date | None = None) -> None:
             continue
 
 
+def _retry_marker(day: str) -> Path:
+    """Present while the day's brief is a failure page or fetched nothing."""
+    return BRIEFS_DIR / f"{day}.retry"
+
+
 def cmd_run(args) -> int:
     cfg = load_config()
     BRIEFS_DIR.mkdir(parents=True, exist_ok=True)
@@ -2196,7 +1785,7 @@ def cmd_run(args) -> int:
     today = day.isoformat()
     html_path = BRIEFS_DIR / f"{today}.html"
 
-    if html_path.exists() and not args.force:
+    if html_path.exists() and not args.force and not _retry_marker(today).exists():
         log(f"Brief for {today} already exists; skipping (use --force to regenerate)")
         if args.open:
             open_brief(cfg, html_path)
@@ -2224,6 +1813,7 @@ def cmd_run(args) -> int:
             ),
             "utf-8",
         )
+        _retry_marker(today).touch()
         publish_latest(html_path)
         save_state(last_run=dt.datetime.now().isoformat(timespec="seconds"), last_status="error",
                    last_error=str(exc)[:500])
@@ -2252,6 +1842,12 @@ def cmd_run(args) -> int:
             footer=str(today),
         )
     html_path.write_text(page, "utf-8")
+    # Offline, or every source down: keep the page, but let the next unforced
+    # run (the logon trigger, the timer) try again instead of skipping the day.
+    if secs and all(s.status == "failed" for s in secs.values()):
+        _retry_marker(today).touch()
+    else:
+        _retry_marker(today).unlink(missing_ok=True)
     publish_latest(html_path)
     from previews import reading_previews, notification_body
     from fileio import write_text_atomic
@@ -2318,6 +1914,7 @@ def cmd_setup(args) -> int:
     """Resolve a place to coordinates and store the location settings."""
     import sources as S
 
+    _require_readable_config()
     cfg = load_config()
     loc = dict(cfg.get("location") or {})
 
@@ -2384,8 +1981,25 @@ def cmd_setup(args) -> int:
     return 0
 
 
+class ConfigError(OSError):
+    """config.json exists but cannot be read, so it must not be replaced."""
+
+
+def _require_readable_config() -> None:
+    """load_config() falls back to defaults; saving those would erase the file."""
+    if CONFIG_PATH.exists():
+        try:
+            read_json(CONFIG_PATH)
+        except (OSError, ValueError) as exc:
+            raise ConfigError(f"config.json could not be read ({exc}). Nothing was changed: "
+                              "fix it, or move it aside, then try again.") from exc
+
+
 def _save_cfg(cfg: dict) -> None:
-    CONFIG_PATH.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), "utf-8")
+    from fileio import write_text_atomic
+
+    _require_readable_config()
+    write_text_atomic(CONFIG_PATH, json.dumps(cfg, indent=2, ensure_ascii=False))
 
 
 def _find_feed(feeds: list[dict], name: str) -> int:
@@ -2451,6 +2065,7 @@ def cmd_sources(args) -> int:
         return 1 if bad else 0
 
     # --- mutating actions ---------------------------------------------------
+    _require_readable_config()
     if action == "add":
         if _find_feed(feeds, args.name) >= 0 and not args.force:
             print(f"A feed named {args.name!r} already exists. Use `sources edit`, or --force.")
@@ -2546,187 +2161,6 @@ def cmd_sources(args) -> int:
     return 0
 
 
-PLAN_PATH = BASE / "plan.json"
-
-
-def _plan_lines(st: dict, today: dt.date) -> list[str]:
-    """The plan as text, shared by `3x3 status` and every mutating command's echo."""
-    import plan as P
-
-    lines: list[str] = []
-    blk, state = st.get("block"), st.get("block_state")
-    if state == "active":
-        lines.append(f"Month {blk['number']} of {blk['topic_count']}: {blk['name']}")
-        lines.append(f"  {blk['month_start']:%d %b} - {blk['month_end']:%d %b}"
-                     f"  (week {blk['week']} of 4, {blk['days_left']} days left)")
-        for slot in P.SLOTS:
-            src = blk["sources"][slot]
-            due = "->" if slot == blk["due"] else "  "
-            label = P.SLOT_LABELS[slot]
-            lines.append(f"  {due} {slot:<6} {src['title'] if src else '(not chosen)'}"
-                         + (f"   [{label}]" if not src else ""))
-        mark = "produced" if blk["output_done"] else f"due by {blk['month_end']:%a %d %b}"
-        lines.append(f"  {'->' if blk['due'] == 'output' else '  '} output {mark}")
-        ses = st.get("session")
-        if ses and not ses.get("checked"):
-            lines.append(f"  session not placed: {ses['why']}")
-        elif ses and ses.get("found"):
-            lines.append(f"  session {_session_when(ses['start'], ses['end'], today)}"
-                         f"  ({ses['minutes']} min, free)")
-        elif ses:
-            lines.append(f"  no free {ses['minutes']}-min window before "
-                         f"{ses['until']:%a %d %b}")
-    elif state == "not_started":
-        lines.append(f"Block starts {blk['starts']:%a %d %b} ({blk['topic_count']} topics).")
-    elif state == "finished":
-        lines.append(f"Block finished {blk['ended']:%a %d %b}. Set a new start and three topics.")
-    elif st.get("start"):
-        lines.append(f"Start date {st['start']:%d %b %Y} is set, but no topics are.")
-    else:
-        # Be precise about which half is missing; the problems list below says why
-        # a start date that *was* given did not parse.
-        lines.append("No month-block: " + ("the start date did not parse."
-                                           if st.get("problems") else
-                                           "no start date and no topics."))
-
-    wk = st["weekly"]
-    lines.append("")
-    if wk["changes"]:
-        # week_of is None when the plan was hand-edited without one; status()
-        # tolerates that, so the echo must too rather than crashing on %d %b.
-        if wk["week_of"]:
-            age = f"  (filed {wk['week_of']:%d %b}" + (", STALE)" if wk["stale"] else ")")
-        else:
-            age = "  (no filing date)"
-        lines.append(f"This week's three{age}")
-        for i, c in enumerate(wk["changes"], 1):
-            lines.append(f"  {i}. {c}")
-    else:
-        lines.append("No changes on file for this week.")
-    if wk["review_due"]:
-        lines.append(f"  Review due ({wk['review_day']}): "
-                     f'3x3 week "..." "..." "..."')
-    for problem in st.get("problems") or []:
-        lines.append(f"  ! {problem}")
-    return lines
-
-
-def cmd_threexthree(args) -> int:
-    """Read and edit the 3x3 plan: the weekly three and the monthly topics."""
-    import plan as P
-
-    today = dt.date.today()
-    action = args.action
-    items = list(args.items or [])
-
-    try:
-        plan = P.load(PLAN_PATH)
-    except P.PlanError as exc:
-        print(f"{exc}\nFix plan.json, or move it aside and run `3x3 init`.")
-        return 1
-
-    if action == "init":
-        if PLAN_PATH.exists():
-            print(f"{PLAN_PATH.name} already exists — nothing overwritten.")
-        else:
-            start = P.add_months(today.replace(day=1), 1)
-            P.save(PLAN_PATH, dict(P.DEFAULT_PLAN, start=start.isoformat(), topics=[],
-                                   weekly={"week_of": "", "changes": [], "history": []}))
-            print(f"Wrote {PLAN_PATH.name}, first block starting {start:%d %b %Y}.")
-        cfg = load_config()
-        sections = list(cfg.get("sections") or [])
-        if "threexthree" not in sections:
-            # After calendar, which is where it renders.
-            at = sections.index("calendar") + 1 if "calendar" in sections else len(sections)
-            sections.insert(at, "threexthree")
-            cfg["sections"] = sections
-            _save_cfg(cfg)
-            print("Enabled the 3x3 section in config.json.")
-        print('\nNext: 3x3 topic 1 "Your topic" --video "Title|url" --text "..." --misc "..."')
-        return 0
-
-    if action == "status":
-        if not PLAN_PATH.exists():
-            print("No plan.json yet. Run `dailybrief.py 3x3 init`.")
-            return 1
-        st = P.status(plan, today)
-        if st.get("block_state") == "active":
-            # Costs one calendar fetch, so `3x3 status` answers the same
-            # question the morning brief does rather than a staler version.
-            import sources as S
-
-            secs = {"threexthree": S.Section("threexthree", S.OK, data=st)}
-            try:
-                secs["calendar"] = S.calendar(load_config(), today, BASE, horizon_days=7)
-            except Exception as exc:  # noqa: BLE001 - status must still print
-                secs["calendar"] = S.Section("calendar", S.FAILED, reason=str(exc))
-            attach_session(secs, today)
-        for line in _plan_lines(st, today):
-            print(line)
-        return 0
-
-    # --- mutating actions ---------------------------------------------------
-    if action == "start":
-        if not items:
-            print("Give a date: 3x3 start 2026-09-01")
-            return 1
-        try:
-            dt.date.fromisoformat(items[0])
-        except ValueError:
-            print(f"Not a YYYY-MM-DD date: {items[0]!r}")
-            return 1
-        plan["start"] = items[0]
-
-    elif action == "topic":
-        if len(items) < 1 or not items[0].isdigit():
-            print('Give a topic number and name: 3x3 topic 1 "Psychoacoustics" --video "..."')
-            return 1
-        number, name = int(items[0]), (items[1] if len(items) > 1 else "")
-        sources = {"video": args.video, "text": args.text, "misc": args.misc}
-        try:
-            P.set_topic(plan, number, name, {k: v for k, v in sources.items() if v})
-        except P.PlanError as exc:
-            print(str(exc))
-            return 1
-
-    elif action == "week":
-        if len(items) != 3 or not all(i.strip() for i in items):
-            got = f"got {len(items)}" if len(items) != 3 else "one of them was blank"
-            print(f'Give exactly three non-empty changes; {got}.\n'
-                  f'  3x3 week "app limit 20 min" "Tue/Thu 8-9pm blocked" "call a friend"')
-            return 1
-        P.set_week(plan, today, items)
-
-    elif action == "score":
-        current = (plan.get("weekly") or {}).get("changes") or []
-        if not current:
-            print("No changes on file to score.")
-            return 1
-        if len(items) != len(current):
-            print(f"{len(current)} changes on file, {len(items)} verdicts given.\n"
-                  f"  3x3 score {' '.join(P.VERDICTS[:1] * len(current))}")
-            return 1
-        try:
-            P.score_week(plan, items)
-        except P.PlanError as exc:
-            print(str(exc))
-            return 1
-
-    elif action == "output":
-        try:
-            plan, name = P.mark_output(plan, today, " ".join(items))
-        except P.PlanError as exc:
-            print(str(exc))
-            return 1
-        print(f"Output marked produced for {name}.")
-
-    P.save(PLAN_PATH, plan)
-    print("")
-    for line in _plan_lines(P.status(plan, today), today):
-        print(line)
-    return 0
-
-
 def cmd_protocol(args) -> int:
     """Entry point for dailybrief:<verb> URLs (toast clicks, the Refresh button).
 
@@ -2743,56 +2177,6 @@ def cmd_protocol(args) -> int:
     log(f"WARN: unknown protocol verb {verb!r}; opening instead")
     open_brief(load_config())
     return 0
-
-
-def cmd_calendar(args) -> int:
-    """Check the calendar setup and show what today (or a given date) holds."""
-    import netlib
-    import sources as S
-
-    cfg = load_config()
-    path = BASE / "calendars.txt"
-    srcs = S.read_calendar_sources(path)
-    if not srcs:
-        print(f"No calendars configured.\n\nOpen {path} — it has the click-by-click\n"
-              "instructions for getting the URL out of Google Calendar.")
-        return 1
-
-    when = dt.date.today()
-    if args.date:
-        try:
-            when = dt.date.fromisoformat(args.date)
-        except ValueError:
-            print("--date must be YYYY-MM-DD")
-            return 1
-
-    # Identify calendars by label and shape, never by URL.
-    print(f"{len(srcs)} calendar source(s) configured:")
-    for s in srcs:
-        t = s["target"]
-        kind = "google ics" if "calendar.google.com" in t else ("url" if t.startswith("http") else "local file")
-        print(f"  - {s['label'] or '(unlabelled)'}  [{kind}]")
-        if t.startswith("http") and not re.match(
-            r"^https://calendar\.google\.com/calendar/ical/.+/(private-[0-9a-f]{16,}|public)/(basic|full)\.ics$", t
-        ):
-            print("      NOTE: does not match the usual Google secret-ICS shape — "
-                  "check you copied the whole line.")
-
-    emails = cfg.get("calendar_emails") or []
-    print(f"\nDeclined-invitation filtering: {', '.join(emails) if emails else 'OFF '
-          '(set \"calendar_emails\" in config.json to enable)'}")
-
-    sec = S.calendar(cfg, when, BASE)
-    print(f"\n{when:%A %d %B} — {sec.status.upper()} in {sec.elapsed_ms}ms")
-    if sec.reason:
-        print(f"  {netlib.scrub(sec.reason)}")
-    for ev in (sec.data or []):
-        stamp = "all day" if ev["all_day"] else f"{ev['start']:%H:%M}"
-        warn = f"   [{'; '.join(ev['warnings'])}]" if ev["warnings"] else ""
-        print(f"  {stamp:>7}  {ev['summary'] or '(no title)'}{warn}")
-    if sec.status == S.EMPTY and not sec.data:
-        print("  (nothing scheduled)")
-    return 0 if sec.status != S.FAILED else 1
 
 
 def cmd_check(_args) -> int:
@@ -2917,23 +2301,9 @@ def main() -> int:
                        help="save even if the feed fails validation")
     p_src.set_defaults(func=cmd_sources)
 
-    p_3x3 = sub.add_parser("3x3", help="the 3x3 plan: this week's three changes and this month's topic")
-    p_3x3.add_argument("action", nargs="?", default="status",
-                       choices=["status", "init", "start", "topic", "week", "score", "output"])
-    p_3x3.add_argument("items", nargs="*", default=[],
-                       help='e.g. week "change one" "change two" "change three"')
-    p_3x3.add_argument("--video", default="", help='lecture video, as "Title|url"')
-    p_3x3.add_argument("--text", default="", help='article or book, as "Title|url"')
-    p_3x3.add_argument("--misc", default="", help='course, series or other, as "Title|url"')
-    p_3x3.set_defaults(func=cmd_threexthree)
-
     p_proto = sub.add_parser("protocol", help="handle a dailybrief: URL (used by toasts and the Refresh button)")
     p_proto.add_argument("url", nargs="?", default="dailybrief:open")
     p_proto.set_defaults(func=cmd_protocol)
-
-    p_cal = sub.add_parser("calendar", help="check the calendar setup and show today's events")
-    p_cal.add_argument("--date", default="", help="a specific day, YYYY-MM-DD")
-    p_cal.set_defaults(func=cmd_calendar)
 
     sub.add_parser("check", help="hit every source and report what worked").set_defaults(func=cmd_check)
 
@@ -2947,7 +2317,11 @@ def main() -> int:
     if not getattr(args, "func", None):
         ap.print_help()
         return 0
-    return args.func(args) or 0
+    try:
+        return args.func(args) or 0
+    except ConfigError as exc:
+        print(exc)
+        return 1
 
 
 if __name__ == "__main__":

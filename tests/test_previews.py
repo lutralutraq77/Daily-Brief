@@ -10,7 +10,6 @@ from contextlib import ExitStack
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import android_entry
 import dailybrief as db
 import sources as S
 from netlib import Item
@@ -62,24 +61,11 @@ class PreviewTests(unittest.TestCase):
             sidecar = root / "latest-preview.json"
             sidecar.write_text(json.dumps(value), encoding="utf-8")
             self.assertEqual(load_previews(home)["paper"]["title"], "A paper")
-            with patch.object(android_entry, "configure"):
-                self.assertEqual(json.loads(android_entry.status(home))["previews"]["date"], "2026-09-09")
             value["html_mtime_ns"] -= 1
             sidecar.write_text(json.dumps(value))
             self.assertEqual(load_previews(home), {})  # A different/failed edition cannot reuse these.
             sidecar.write_text("broken json")
             self.assertEqual(load_previews(home), {})
-
-    def test_html_has_daily_readings_even_without_plan(self):
-        secs = self.sections()
-        secs["threexthree"] = S.Section("threexthree", S.EMPTY, reason="No plan yet")
-        secs["feed:climate"].data[0].title = '<script>alert("x")</script>Headline'
-        html = db.compose_page(db.DEFAULT_CONFIG, dt.date(2026, 9, 9), secs, [], {}, "")
-        self.assertIn("Daily · Read &amp; explore", html)
-        self.assertIn("Top climate article", html)
-        self.assertIn("An abstract", html)
-        self.assertIn("No plan yet", html)
-        self.assertNotIn('<script>alert("x")</script>', html)
 
     def test_run_publishes_previews_and_failure_invalidates_them(self):
         with tempfile.TemporaryDirectory() as home, ExitStack() as stack:

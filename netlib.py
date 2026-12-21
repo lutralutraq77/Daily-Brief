@@ -21,6 +21,7 @@ than in the collectors, so the collectors stay readable:
 from __future__ import annotations
 
 import html as htmllib
+import http.client
 import json
 import random
 import re
@@ -59,35 +60,6 @@ server_date: datetime | None = None
 
 class FetchError(Exception):
     """Any failure to get a usable body, with a short human-readable reason."""
-
-
-# --- secret scrubbing -------------------------------------------------------
-# A Google secret ICS URL is a bearer token: anyone holding it can read the whole
-# calendar, forever. It must never reach the log, the toast, state.json, the
-# rendered brief, or a prompt sent to Claude. Register it here and scrub every
-# string on its way out.
-_SECRETS: set[str] = set()
-_SECRET_PATTERNS = [
-    re.compile(r"https?://[^\s\"'<>]*?/private-[0-9a-fA-F]{8,}/[^\s\"'<>]*", re.I),
-    re.compile(r"private-[0-9a-fA-F]{16,}", re.I),
-]
-REDACTED = "<calendar-url redacted>"
-
-
-def register_secret(value: str | None) -> None:
-    if value and len(value.strip()) > 12:
-        _SECRETS.add(value.strip())
-
-
-def scrub(text) -> str:
-    """Remove any registered secret, plus anything shaped like one."""
-    s = text if isinstance(text, str) else str(text)
-    for secret in _SECRETS:
-        if secret in s:
-            s = s.replace(secret, REDACTED)
-    for pat in _SECRET_PATTERNS:
-        s = pat.sub(REDACTED, s)
-    return s
 
 
 @dataclass
@@ -201,6 +173,15 @@ def fetch(
             if isinstance(reason, ssl.SSLError):
                 raise FetchError(f"TLS failure: {reason}") from exc
             last = f"network error: {reason}"
+        except http.client.InvalidURL:
+            raise FetchError("invalid address") from None
+        except http.client.HTTPException as exc:
+            # A truncated or garbled response. Not an OSError, so it used to
+            # escape and take the whole section down with it.
+            last = f"bad response ({type(exc).__name__})"
+        except ValueError:
+            # Request() and friends put the whole address in the message.
+            raise FetchError("invalid address") from None
         except socket.timeout:
             last = f"timed out after {timeout}s"
         except FetchError:

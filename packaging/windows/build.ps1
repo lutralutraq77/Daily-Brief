@@ -29,11 +29,9 @@ try {
     $app = Join-Path $out 'DailyBrief'
     if (-not (Test-Path $app)) { throw "PyInstaller did not produce $app" }
 
-    # Ship the examples so a fresh install has something to copy from. The live
-    # config.json and calendars.txt are deliberately NOT bundled: calendars.txt
-    # holds a Google secret iCal URL, which is a permanent bearer token.
+    # Ship the example so a fresh install has something to copy from. The live
+    # config.json is deliberately NOT bundled.
     Copy-Item (Join-Path $root 'config.example.json')    $app -Force
-    Copy-Item (Join-Path $root 'calendars.example.txt')  $app -Force
     Copy-Item (Join-Path $root 'README.md')              $app -Force
 
     $readme = @'
@@ -51,8 +49,7 @@ install moves with it.
 
 First run:
   1. Copy config.example.json to config.json and set your city.
-  2. Optionally copy calendars.example.txt to calendars.txt and add a calendar.
-  3. DailyBrief.exe run --open
+  2. DailyBrief.exe run --open
 
 Everything the app writes -- config.json, briefs\, logs\, state.json -- lives
 in this folder, beside the exe. To put it somewhere else, set DAILYBRIEF_HOME.

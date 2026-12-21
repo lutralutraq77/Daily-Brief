@@ -14,7 +14,6 @@ data class BriefStatus(
     val hasBrief: Boolean = false,
     val latest: String = "",
     val generatedAt: Long = 0L,
-    val previews: ReadingPreviews = ReadingPreviews(),
 )
 
 data class ReadingPreview(
@@ -82,7 +81,6 @@ object Brief {
             hasBrief = o.optBoolean("has_brief"),
             latest = o.optString("latest"),
             generatedAt = (o.optDouble("generated_at", 0.0) * 1000).toLong(),
-            previews = ReadingPreviews.fromJson(o.optJSONObject("previews")),
         )
     }
 

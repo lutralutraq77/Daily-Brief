@@ -8,7 +8,7 @@ questions, and this module is the only place that answers them.
     where do bundled assets live?   resource_dir()
     how do we reach the user?       notify() and open_path()
 
-Everything else -- sources.py, netlib.py, icslib.py, the HTML composer -- is
+Everything else -- sources.py, netlib.py, the HTML composer -- is
 identical on Windows, Linux and Android, which is the point.
 """
 
@@ -79,12 +79,6 @@ def resource_dir() -> Path:
     if IS_FROZEN:
         return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
     return _script_dir()
-
-
-def ensure_home() -> Path:
-    home = app_home()
-    home.mkdir(parents=True, exist_ok=True)
-    return home
 
 
 # --- reaching the user ------------------------------------------------------

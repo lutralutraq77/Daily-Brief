@@ -20,9 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-// Article, CalendarMonth and GridView need no import: they are vendored in
-// Icons.kt, in this same package. Place and Refresh come from
-// material-icons-core, which material3 already puts on the classpath.
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -32,8 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -47,7 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -75,19 +69,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab(val label: String, val icon: ImageVector) {
-    BRIEF("Brief", Icons.Default.Article),
-    PLAN("3×3", Icons.Default.GridView),
-    CALENDARS("Calendars", Icons.Default.CalendarMonth),
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RootScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var tab by remember { mutableStateOf(Tab.BRIEF) }
     var status by remember { mutableStateOf(BriefStatus()) }
     var loading by remember { mutableStateOf(true) }
     var running by remember { mutableStateOf(false) }
@@ -130,7 +117,6 @@ private fun RootScreen() {
         running = true
         message = null
         messageIsError = false
-        tab = Tab.BRIEF
         scope.launch {
             val result = Brief.run(context)
             running = false
@@ -142,7 +128,7 @@ private fun RootScreen() {
                 result.busy -> "A brief is already being generated."
                 // A successful run needs no strip under the brief: the brief
                 // itself ends with a "Sources N/N OK" line, so printing the raw
-                // per-section statuses (bankholiday=empty, calendar=empty, ...)
+                // per-section statuses (bankholiday=empty, tech=empty, ...)
                 // repeated that information and permanently ate screen space.
                 // Failures still surface here, which is what the strip is for.
                 result.ok -> null
@@ -158,20 +144,13 @@ private fun RootScreen() {
             TopAppBar(
                 title = {
                     Text(
-                        when (tab) {
-                            Tab.BRIEF ->
-                                if (status.city.isNotBlank()) "Daily Brief · ${status.city}"
-                                else "Daily Brief"
-                            Tab.PLAN -> "The 3×3 plan"
-                            Tab.CALENDARS -> "Calendars"
-                        },
+                        if (status.city.isNotBlank()) "Daily Brief · ${status.city}"
+                        else "Daily Brief",
                     )
                 },
                 actions = {
-                    if (tab == Tab.BRIEF) {
-                        IconButton(onClick = { editingCity = true }) {
-                            Icon(Icons.Default.Place, contentDescription = "Change location")
-                        }
+                    IconButton(onClick = { editingCity = true }) {
+                        Icon(Icons.Default.Place, contentDescription = "Change location")
                     }
                     // This is the refresh that works. The in-page one was an
                     // <a href="dailybrief:refresh"> relying on the protocol
@@ -184,18 +163,6 @@ private fun RootScreen() {
                     }
                 },
             )
-        },
-        bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach { entry ->
-                    NavigationBarItem(
-                        selected = tab == entry,
-                        onClick = { tab = entry },
-                        icon = { Icon(entry.icon, contentDescription = null) },
-                        label = { Text(entry.label) },
-                    )
-                }
-            }
         },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -215,9 +182,6 @@ private fun RootScreen() {
                         }
                     },
                 )
-
-                tab == Tab.PLAN -> PlanScreen(previews = status.previews)
-                tab == Tab.CALENDARS -> CalendarsScreen()
 
                 status.hasBrief -> Column(Modifier.fillMaxSize()) {
                     if (running) LinearProgressIndicator(Modifier.fillMaxWidth())

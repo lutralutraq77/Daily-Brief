@@ -33,7 +33,7 @@ foreach ($key in @('HKCU:\Software\Classes\AppUserModelId\Local.DailyBrief',
 }
 
 if ($Purge) {
-    foreach ($d in @('briefs', 'logs', 'workspace')) {
+    foreach ($d in @('briefs', 'logs', 'workspace', 'cache')) {
         $p = Join-Path $base $d
         if (Test-Path $p) { Remove-Item $p -Recurse -Force; Write-Host "Purged $p" }
     }

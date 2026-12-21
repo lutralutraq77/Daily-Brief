@@ -136,7 +136,7 @@ def configured_feeds(cfg: dict) -> list[dict]:
     raw = cfg.get("feeds")
     if raw is None:
         raw = cfg.get("news_feeds")          # older key, still honoured
-    if not raw:
+    if raw is None:          # an empty list means every feed was removed
         return [dict(f) for f in DEFAULT_FEEDS]
     out = [normalise_feed(e) for e in raw]
     return [f for f in out if f]
@@ -778,7 +778,8 @@ def collect(cfg: dict, today: dt.date, deadline_s: int = 90, base_dir=None) -> d
         jobs["featured"] = lambda: featured(cfg.get("featured_feed"))
     if "onthisday" in enabled:
         jobs["onthisday"] = lambda: on_this_day(today)
-    if "bankholiday" in enabled:
+    # An empty division means the location is outside the UK.
+    if "bankholiday" in enabled and cfg.get("bank_holiday_division", "england-and-wales"):
         jobs["bankholiday"] = lambda: bank_holiday(today, cfg.get("bank_holiday_division",
                                                                   "england-and-wales"))
     finished: dict[str, Section] = {}

@@ -4,6 +4,9 @@ Documentation=file:/usr/share/doc/dailybrief/README.md
 
 [Timer]
 OnCalendar=*-*-* 08:00:00
+# Retries. `run` does nothing once today's brief exists; it tries again only
+# after a run that failed or fetched nothing (the network was not up yet).
+OnCalendar=*-*-* 09,10,12,16:00:00
 # A desktop is often asleep at 08:00. Persistent runs the brief on the next
 # wake instead of silently skipping the day, matching the Windows task's
 # StartWhenAvailable.

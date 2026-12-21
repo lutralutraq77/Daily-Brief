@@ -12,6 +12,7 @@ a fact about what happened, never a guess.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import threading
@@ -47,6 +48,16 @@ def _app(home: str):
     return dailybrief
 
 
+def _read_config(path: str) -> dict | None:
+    """The config as a dict, or None when it is missing or damaged."""
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            cfg = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return cfg if isinstance(cfg, dict) else None
+
+
 def seed_config(home: str) -> bool:
     """Create an empty config.json if there is not one yet.
 
@@ -61,8 +72,7 @@ def seed_config(home: str) -> bool:
     target = os.path.join(home, "config.json")
     if os.path.exists(target):
         return False
-    with open(target, "w", encoding="utf-8") as fh:
-        json.dump({"location": {"city": "", "country": ""}}, fh, indent=2)
+    write_text_atomic(target, json.dumps({"location": {"city": "", "country": ""}}, indent=2))
     return True
 
 
@@ -70,9 +80,15 @@ def set_location(home: str, city: str, country: str = "") -> str:
     """Set the configured city, clearing any coordinates resolved from the old one."""
     configure(home)
     path = os.path.join(home, "config.json")
-    with open(path, encoding="utf-8-sig") as fh:
-        cfg = json.load(fh)
-    loc = cfg.setdefault("location", {})
+    cfg = _read_config(path)
+    if cfg is None:
+        # Damaged: keep it aside and start clean, or the city could never be set.
+        if os.path.exists(path):
+            os.replace(path, path + ".bad")
+        cfg = {}
+    loc = cfg.get("location")
+    if not isinstance(loc, dict):
+        loc = cfg["location"] = {}
     loc["city"] = city.strip()
     loc["country"] = country.strip()
     # Stale coordinates would quietly win over the new city.
@@ -91,14 +107,10 @@ def status(home: str) -> str:
     configure(home)
     briefs = os.path.join(home, "briefs")
     latest = os.path.join(briefs, "latest.html")
-    city = ""
-    configured = os.path.exists(os.path.join(home, "config.json"))
-    if configured:
-        try:
-            with open(os.path.join(home, "config.json"), encoding="utf-8-sig") as fh:
-                city = (json.load(fh).get("location") or {}).get("city") or ""
-        except (OSError, ValueError):
-            configured = False
+    cfg = _read_config(os.path.join(home, "config.json"))
+    configured = cfg is not None
+    location = (cfg or {}).get("location")
+    city = (location.get("city") or "") if isinstance(location, dict) else ""
     return json.dumps({
         "configured": configured,
         "city": city,
@@ -130,9 +142,18 @@ def run_brief(home: str, force: bool = True) -> str:
         code = dailybrief.cmd_run(args)
         latest = str(dailybrief.BRIEFS_DIR / "latest.html")
         from previews import load_previews
+        # A page was written but every source failed: not a ready brief, and
+        # reporting it as one would stop the worker retrying.
+        empty = code == 0 and dailybrief._retry_marker(dt.date.today().isoformat()).exists()
+        error = {}
+        if empty:
+            error = {"error": "Nothing could be fetched. Check the connection."}
+        elif code != 0:
+            error = {"error": _last_error(dailybrief)}
         return json.dumps({
-            "ok": code == 0,
-            "previews": load_previews(home) if code == 0 else {},
+            **error,
+            "ok": code == 0 and not empty,
+            "previews": load_previews(home) if code == 0 and not empty else {},
             "exit_code": code,
             "latest": latest if os.path.exists(latest) else "",
             # cmd_run only logs a `sections:` line on the success path, so on a
@@ -145,6 +166,14 @@ def run_brief(home: str, force: bool = True) -> str:
         return json.dumps({"ok": False, "error": traceback.format_exc(limit=6)})
     finally:
         _RUN_LOCK.release()
+
+
+def _last_error(dailybrief) -> str:
+    try:
+        message = dailybrief.read_json(dailybrief.STATE_PATH).get("last_error")
+    except (OSError, ValueError):
+        message = ""
+    return message or "The brief could not be generated."
 
 
 def _last_sections(dailybrief) -> str:

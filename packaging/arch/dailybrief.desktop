@@ -3,10 +3,12 @@ Type=Application
 Name=Daily Brief
 GenericName=Morning briefing
 Comment=Weather, headlines and a paper, generated locally
-Exec=dailybrief open
+Exec=dailybrief protocol %u
 TryExec=dailybrief
 Icon=dailybrief
 Terminal=false
+# The page's Refresh button is a dailybrief: link.
+MimeType=x-scheme-handler/dailybrief;
 Categories=Utility;News;
 Keywords=news;weather;brief;briefing;rss;
 Actions=Refresh;

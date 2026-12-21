@@ -81,6 +81,35 @@ def resource_dir() -> Path:
     return _script_dir()
 
 
+def register_url_handler(log=lambda _msg: None) -> None:
+    """Make dailybrief: links (toast click, Refresh button) work in the Windows exe.
+
+    A checkout gets this from install.ps1; the packaged zip has no installer.
+    A handler that is not one of our exes is left alone.
+    """
+    if PLATFORM != "windows" or not IS_FROZEN:
+        return
+    import winreg
+
+    command = f'"{Path(sys.executable).with_name("DailyBriefw.exe")}" protocol "%1"'
+    base = r"Software\Classes\dailybrief"
+    try:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base + r"\shell\open\command") as key:
+                current = winreg.QueryValueEx(key, "")[0]
+        except FileNotFoundError:
+            current = ""
+        if current == command or (current and "DailyBriefw.exe" not in current):
+            return
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base) as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "URL:Daily Brief")
+            winreg.SetValueEx(key, "URL Protocol", 0, winreg.REG_SZ, "")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base + r"\shell\open\command") as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, command)
+    except OSError as exc:
+        log(f"WARN: could not register the dailybrief: link handler ({exc})")
+
+
 # --- reaching the user ------------------------------------------------------
 
 CREATE_NO_WINDOW = 0x08000000

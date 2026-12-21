@@ -55,7 +55,9 @@ _RDF = "{http://purl.org/rss/1.0/}"
 _RDF_ITEM = f"{_RDF}item"          # derived, so the two cannot drift again
 
 # Populated by the first successful response, for the clock-skew check.
-server_date: datetime | None = None
+# Smallest gap between this machine's clock and a server's Date header, in
+# minutes, since reset_clock_check().
+server_skew: float | None = None
 
 
 class FetchError(Exception):
@@ -90,7 +92,6 @@ def fetch(
     user_agent: str = USER_AGENT,
 ) -> Response:
     """GET a URL and return decoded bytes, or raise FetchError with a reason."""
-    global server_date
     last = "unknown error"
     last_status: int | None = None
     retry_after: float | None = None
@@ -145,8 +146,7 @@ def fetch(
                         # be a named failure, not a mystery XML parse error.
                         raise FetchError("gzip stream truncated")
                     raw = out
-                if server_date is None and headers.get("date"):
-                    server_date = parse_when(headers["date"])
+                _note_server_date(headers.get("date"))
                 final = resp.geturl()
                 if urllib.parse.urlparse(final).scheme != "https" and url.startswith("https"):
                     raise FetchError(f"redirected off https to {final}")
@@ -227,15 +227,31 @@ def online() -> tuple[bool, str]:
     return True, "ok"
 
 
+def reset_clock_check() -> None:
+    """Forget earlier readings. The Android interpreter outlives a single run."""
+    global server_skew
+    server_skew = None
+
+
+def _note_server_date(value: str | None) -> None:
+    global server_skew
+    when = parse_when(value)
+    if when is None:
+        return
+    # Measured as the response arrives. The smallest reading wins, so one cached
+    # response with an old Date cannot accuse a correct clock.
+    skew = abs((datetime.now(timezone.utc) - when).total_seconds()) / 60.0
+    if server_skew is None or skew < server_skew:
+        server_skew = skew
+
+
 def clock_skew_minutes() -> float | None:
     """Compare the local clock against a server Date header.
 
     A clock that is a day out makes every date-keyed section confidently wrong
     with no exception anywhere: on-this-day, the weather day index, freshness.
     """
-    if server_date is None:
-        return None
-    return abs((datetime.now(timezone.utc) - server_date).total_seconds()) / 60.0
+    return server_skew
 
 
 # ------------------------------------------------------------------ text
@@ -264,9 +280,28 @@ class _TextExtractor(HTMLParser):
         self.parts.append(data)
 
 
+_TAG_NAMES = (
+    "a|abbr|acronym|address|area|article|aside|audio|b|bdi|bdo|big|blockquote|body|br|button|"
+    "caption|center|cite|code|col|colgroup|data|dd|del|details|dfn|dialog|div|dl|dt|em|embed|"
+    "fieldset|figcaption|figure|font|footer|form|h[1-6]|head|header|hr|html|i|iframe|img|input|"
+    "ins|kbd|label|legend|li|link|main|map|mark|math|menu|meta|meter|mi|mn|mo|mrow|msub|msup|"
+    "nav|noscript|object|ol|optgroup|option|output|p|param|picture|pre|progress|q|rp|rt|ruby|s|"
+    "samp|script|section|select|small|source|span|strike|strong|style|sub|summary|sup|svg|"
+    "table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|var|video|wbr|"
+    "jats:[a-z-]+|mml:[a-z-]+"
+)
+# A '<' that does not open a known tag is text: "k<n", "Vec<T>", "<i and j".
+# A tag name must be followed by its end, an attribute, or the end of the string
+# (a feed description cut off mid-tag).
+_NOT_A_TAG = re.compile(
+    rf"<(?!!|\?|/?(?:{_TAG_NAMES})(?:\s*/?>|\s+[\w:.-]+\s*=|\s*$))", re.I
+)
+
+
 def strip_html(s: str) -> str:
     """Remove tags with the stdlib parser. A regex breaks on '<' used as
     less-than and on the unclosed tags real feeds contain."""
+    s = _NOT_A_TAG.sub("&lt;", s)
     try:
         ex = _TextExtractor()
         ex.feed(s)
@@ -306,14 +341,17 @@ def parse_when(s: str | None) -> datetime | None:
     s = s.strip()
     try:
         d = parsedate_to_datetime(s)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         try:
             d = datetime.fromisoformat(s.replace("Z", "+00:00"))
         except (ValueError, TypeError):
             return None
     if d.tzinfo is None:
         d = d.replace(tzinfo=timezone.utc)
-    return d.astimezone(timezone.utc)
+    try:
+        return d.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None          # year 1 or 9999 with an offset
 
 
 _ENTITY = re.compile(rb"&(?!#|amp;|lt;|gt;|quot;|apos;)([A-Za-z][A-Za-z0-9]{1,31});")
@@ -434,10 +472,10 @@ def normalise_link(link: str) -> str:
         u = urllib.parse.urlsplit(link)
     except ValueError:
         return link
-    q = [(k, v) for k, v in urllib.parse.parse_qsl(u.query) if not _TRACKING.match(k)]
-    return urllib.parse.urlunsplit(
-        ("https", u.netloc.lower(), u.path.rstrip("/"), urllib.parse.urlencode(q), "")
-    )
+    # Pieces are dropped whole, never re-encoded: '?12345' has no '=' to keep.
+    q = "&".join(p for p in u.query.split("&")
+                 if p and not _TRACKING.match(urllib.parse.unquote_plus(p.split("=", 1)[0])))
+    return urllib.parse.urlunsplit(("https", u.netloc.lower(), u.path.rstrip("/"), q, ""))
 
 
 def item_key(node, link: str) -> str:

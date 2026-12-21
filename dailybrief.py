@@ -263,8 +263,10 @@ def save_state(**kw) -> None:
         except (OSError, ValueError):
             state = {}
     state.update(kw)
+    from fileio import write_text_atomic
+
     try:
-        STATE_PATH.write_text(json.dumps(state, indent=2), "utf-8")
+        write_text_atomic(STATE_PATH, json.dumps(state, indent=2))
     except OSError:
         pass
 
@@ -311,8 +313,18 @@ def auth_error() -> BriefError:
 
 
 _CODE_SPAN = re.compile(r"`([^`\n]+)`")
-_MD_LINK = re.compile(r"\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
-_BARE_URL = re.compile(r"(?<![\"'>=])\bhttps?://[^\s<>()\[\]]+")
+# Both allow one level of brackets inside a URL, as in Wikipedia titles.
+_MD_LINK = re.compile(
+    r"\[([^\]]*)\]\(\s*<?((?:[^()\s>]|\([^()\s>]*\))+)>?(?:\s+\"[^\"]*\")?\s*\)")
+_BARE_URL = re.compile(r"(?<![\"'>=])\bhttps?://(?:[^\s<>()\[\]]|\([^\s<>()\[\]]*\))+")
+_LINK_SCHEMES = ("", "http", "https", "mailto", "dailybrief")
+
+
+def _safe_href(href: str) -> bool:
+    try:
+        return urllib.parse.urlsplit(href).scheme.lower() in _LINK_SCHEMES
+    except ValueError:
+        return False
 
 
 def _emphasis(text: str) -> str:
@@ -335,6 +347,8 @@ def inline(text: str) -> str:
         return f"\x00C{len(codes) - 1}\x00"
 
     def stash_link(m: re.Match) -> str:
+        if not _safe_href(m.group(2)):
+            return m.group(1)          # javascript: and friends stay text
         links.append((m.group(1), m.group(2)))
         return f"\x00L{len(links) - 1}\x00"
 
@@ -847,7 +861,7 @@ DEFAULT_SECTION_TITLES = {
     "sport": "Sport",
     "science": "Science",
     "climate": "Climate",
-    "nature": "Paper of the day",
+    "nature": "Nature",
     "film": "Film & series",
     "local": "Local",
 }
@@ -856,6 +870,7 @@ DEFAULT_SECTION_TITLES = {
 def _md_link(text: str, url: str) -> str:
     """Markdown-safe link text: ] and ) in a headline would break the link."""
     safe = text.replace("[", "(").replace("]", ")")
+    url = (url or "").replace("(", "%28").replace(")", "%29")
     return f"[{safe}]({url})" if url else safe
 
 
@@ -1021,6 +1036,9 @@ def resolve_location(cfg: dict, *, save: bool = True) -> tuple[dict, str | None]
         return loc, None
     # Cache still matches what it was derived from.
     if has_coords and loc.get("resolved_from") == want:
+        # Older versions kept the UK holiday calendar for places abroad.
+        if _abroad(loc.get("label", "")):
+            cfg["bank_holiday_division"] = ""
         return loc, None
 
     if loc.get("postcode"):
@@ -1044,9 +1062,7 @@ def resolve_location(cfg: dict, *, save: bool = True) -> tuple[dict, str | None]
     )
     log(f"location re-resolved from {source} -> {d['label']} ({d['latitude']}, {d['longitude']})")
 
-    division = _uk_division(d)
-    if division:
-        cfg["bank_holiday_division"] = division
+    cfg["bank_holiday_division"] = _uk_division(d)
 
     if save:
         cfg["location"] = loc
@@ -1057,16 +1073,31 @@ def resolve_location(cfg: dict, *, save: bool = True) -> tuple[dict, str | None]
     return loc, None
 
 
-def _uk_division(place: dict) -> str | None:
-    """Scotland and Northern Ireland have genuinely different bank holidays."""
-    text = f"{place.get('country', '')} {place.get('label', '')}"
-    if "Scotland" in text:
-        return "scotland"
-    if "Northern Ireland" in text:
+_UK_COUNTRIES = {"United Kingdom", "England", "Scotland", "Wales", "Northern Ireland"}
+
+
+def _uk_division(place: dict) -> str:
+    """The bank-holiday calendar for a geocoded place, or "" outside the UK.
+
+    Scotland and Northern Ireland have genuinely different bank holidays. Names
+    are matched whole: "New South Wales" is not Wales.
+    """
+    if (place.get("country_code") or "GB") != "GB":
+        return ""
+    parts = {p.strip() for p in str(place.get("label", "")).split(",")}
+    parts.add(place.get("country", ""))
+    if "Northern Ireland" in parts:
         return "northern-ireland"
-    if place.get("country_code") == "GB" or "England" in text or "Wales" in text:
+    if "Scotland" in parts:
+        return "scotland"
+    if place.get("country_code") == "GB" or parts & _UK_COUNTRIES:
         return "england-and-wales"
-    return None
+    return ""
+
+
+def _abroad(label: str) -> bool:
+    """True for a resolved label ("City, Region, Country") that is not in the UK."""
+    return bool(label) and label.split(",")[-1].strip() not in _UK_COUNTRIES
 
 
 def _esc(s) -> str:
@@ -1330,6 +1361,7 @@ def collect_sections(cfg: dict, today: dt.date) -> tuple[dict, list[str]]:
 
     notices: list[str] = []
 
+    netlib.reset_clock_check()
     reachable, why = netlib.online()
     if not reachable:
         # A captive portal returns HTTP 200 with a login page for every request,
@@ -1778,6 +1810,7 @@ def _retry_marker(day: str) -> Path:
 def cmd_run(args) -> int:
     cfg = load_config()
     BRIEFS_DIR.mkdir(parents=True, exist_ok=True)
+    platform_shim.register_url_handler(log)
     # One clock read for the whole command. A claude run can span 15 minutes
     # (timeout_seconds), and a run that crosses midnight must not file the 15th's
     # data under the 14th's name, nor head it with the 14th's date.
@@ -1953,6 +1986,7 @@ def cmd_setup(args) -> int:
             print("\nRe-run with --pick N to choose a different one, or --country GB to filter.\n")
         loc.update(city=args.city, postcode="", country=args.country or "")
 
+    was_abroad = _abroad(loc.get("label", ""))
     loc.update(
         latitude=chosen["latitude"], longitude=chosen["longitude"], label=chosen["label"]
     )
@@ -1962,11 +1996,13 @@ def cmd_setup(args) -> int:
     # Scotland and Northern Ireland genuinely differ; a hardcoded division would
     # be wrong every year with no error at all.
     division = _uk_division(chosen)
-    if division:
-        cfg["bank_holiday_division"] = division
-    elif "bankholiday" in (cfg.get("sections") or []):
-        cfg["sections"] = [s for s in cfg["sections"] if s != "bankholiday"]
-        print("Non-UK location: the UK bank-holiday section has been switched off.")
+    cfg["bank_holiday_division"] = division
+    sections = list(cfg.get("sections") or [])
+    if not division:
+        print("Non-UK location: UK bank holidays will not be shown.")
+    elif was_abroad and "bankholiday" not in sections:
+        # Older versions removed the section when you set a place abroad.
+        cfg["sections"] = sections + ["bankholiday"]
 
     for key, value in (("temperature", args.temperature), ("wind", args.wind), ("clock", args.clock)):
         if value:
@@ -1975,7 +2011,7 @@ def cmd_setup(args) -> int:
     _save_cfg(cfg)
     units = cfg.get("units") or DEFAULT_CONFIG["units"]
     print(f"Location  : {chosen['label']} ({chosen['latitude']}, {chosen['longitude']})")
-    print(f"Holidays  : {cfg.get('bank_holiday_division', 'off')}")
+    print(f"Holidays  : {cfg.get('bank_holiday_division') or 'off'}")
     print(f"Units     : {units['temperature']}, {units['wind']}, {units['clock']}")
     print(f"\nSaved to {CONFIG_PATH}. Generate a brief now:\n  python dailybrief.py run --force --open")
     return 0
@@ -2225,7 +2261,7 @@ def cmd_status(_args) -> int:
     print(f"  from      : {src} -> {coords}" + ("   (CHANGED — re-resolves next run)" if stale else ""))
     u = _S_units(cfg)
     print(f"units       : {u['temperature']}, {u['wind']}, {u['precipitation']}, {u['clock']}")
-    print(f"holidays    : {cfg.get('bank_holiday_division', 'off')}")
+    print(f"holidays    : {cfg.get('bank_holiday_division') or 'off'}")
     print(f"sections    : {', '.join(cfg.get('sections') or [])}")
     if effective == "claude":
         print(f"model       : {cfg.get('model')}")

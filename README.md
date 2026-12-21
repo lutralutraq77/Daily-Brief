@@ -74,7 +74,8 @@ makes no lookup at all.
 
 Precedence is **latitude/longitude > postcode > city**. A postcode is more
 precise than a city name and also determines the correct bank-holiday calendar
-from the actual country rather than guessing.
+from the actual country rather than guessing. UK bank holidays are not shown for
+a location outside the UK, and come back when you move back.
 
 Or do it from the command line:
 
@@ -117,6 +118,7 @@ which is exactly how Reuters, AP and KVR fail today. Use `--force` to override.
 section appears in the brief, positioned in feed order and titled from
 `section_titles` (with sensible defaults for `news`, `tech`, `audio`, `sport`,
 `science`, `climate`, `film`, `local`). Enabling and disabling keeps `sections` in step for you.
+Removing every feed leaves none; set `"feeds"` to `null` to get the built-in ones back.
 
 `--max-age` matters more than it looks. The default 24h is right for a news wire
 but wrong for a low-cadence blog: at 24h a weekly blog looks permanently broken.
@@ -177,7 +179,8 @@ chrome, via the `.prose` styles.
 A per-user Scheduled Task named **Daily Brief** runs `pythonw.exe dailybrief.py run`
 daily at 08:00. `pythonw` means no console window flashes.
 
-It has **two triggers**: daily at 08:00, and once at logon (3 minutes in).
+It has a trigger daily at 08:00, one at logon (3 minutes in), and two retries at
+09:00 and 12:00 (one and four hours after whatever time you pick).
 `-StartWhenAvailable` alone is supposed to catch up a missed run, but on
 2026-08-14 an unexpected shutdown left the PC off at 08:00 and no catch-up
 fired — hence the logon trigger, which is the real safety net. It costs nothing
@@ -304,7 +307,9 @@ to put them elsewhere.
 
 Both exes share one `_internal\` payload rather than embedding a copy each,
 which is most of the download. **The folder travels as a unit** — copying
-`DailyBrief.exe` out on its own gives a broken install.
+`DailyBrief.exe` out on its own gives a broken install. Rebuilding keeps the
+files the app wrote there. The first run registers the `dailybrief:` link for
+your user, so the notification and the Refresh button work.
 
 ### Arch Linux
 
@@ -319,6 +324,9 @@ systemd **user** timer. `/usr` is read-only at runtime, so user data goes to
 ```bash
 systemctl --user enable --now dailybrief.timer
 ```
+
+It runs at 08:00, and again at 09:00, 10:00, 12:00 and 16:00 in case the earlier
+run failed or had no network. Those do nothing once the day's brief exists.
 
 `libnotify` gives you desktop notifications and `xdg-utils` opens the brief;
 without them the app says so and carries on.
@@ -346,7 +354,8 @@ alongside `splits.abi`, and Chaquopy requires `ndk.abiFilters`. A flavour has it
 own `abiFilters`, which satisfies both.
 
 The app is one screen: the generated page, with buttons to change the city and
-to generate a fresh brief.
+to generate a fresh brief. The daily run is about 08:00, and is retried a few
+times if nothing could be fetched.
 
 There is no offline story and no push: it fetches when it runs, exactly like the
 desktop builds.

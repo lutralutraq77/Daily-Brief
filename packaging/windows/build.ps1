@@ -13,21 +13,44 @@ try {
         python dailybrief.py icon | Out-Null
     }
 
-    Write-Host 'Running PyInstaller...'
-    python -m PyInstaller `
-        --noconfirm `
-        --distpath $out `
-        --workpath $work `
-        (Join-Path $root 'packaging\windows\dailybrief.spec')
-    if ($LASTEXITCODE -ne 0) { throw "PyInstaller exited $LASTEXITCODE" }
+    # The app keeps its data beside the exe, and PyInstaller empties that
+    # folder. Everything the build did not put there is set aside and put back.
+    $app = Join-Path $out 'DailyBrief'
+    $keep = Join-Path $root 'build\keep'
+    $built = @('DailyBrief.exe', 'DailyBriefw.exe', '_internal',
+               'config.example.json', 'README.md', 'READ-ME-FIRST.txt')
+    if (Test-Path $keep) {
+        throw "$keep is left over from an earlier build. Move your files out of it, delete it, then build again."
+    }
+    try {
+        if (Test-Path $app) {
+            New-Item -ItemType Directory -Path $keep -Force | Out-Null
+            Get-ChildItem $app -Force | Where-Object { $built -notcontains $_.Name } |
+                ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination $keep }
+        }
+
+        Write-Host 'Running PyInstaller...'
+        python -m PyInstaller `
+            --noconfirm `
+            --distpath $out `
+            --workpath $work `
+            (Join-Path $root 'packaging\windows\dailybrief.spec')
+        if ($LASTEXITCODE -ne 0) { throw "PyInstaller exited $LASTEXITCODE" }
+    } finally {
+        if (Test-Path $keep) {
+            New-Item -ItemType Directory -Path $app -Force | Out-Null
+            Get-ChildItem $keep -Force |
+                ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination $app }
+            Remove-Item $keep
+        }
+    }
 
     # The spec's COLLECT builds dist\windows\DailyBrief\ -- both exes plus
     # _internal\. Everything below goes INTO that folder, not beside it:
     # app_home() is the executable's parent directory, so that folder is where
     # the app will look for config.json and where it will write briefs\ and
     # logs\. It is also the folder to zip for the release.
-    $app = Join-Path $out 'DailyBrief'
-    if (-not (Test-Path $app)) { throw "PyInstaller did not produce $app" }
+    if (-not (Test-Path (Join-Path $app 'DailyBrief.exe'))) { throw "PyInstaller did not produce $app" }
 
     # Ship the example so a fresh install has something to copy from. The live
     # config.json is deliberately NOT bundled.
@@ -56,6 +79,9 @@ in this folder, beside the exe. To put it somewhere else, set DAILYBRIEF_HOME.
 
 To schedule the daily brief, point a Task Scheduler action at DailyBriefw.exe
 with the argument: run
+
+The first run registers the dailybrief: link for your user, so clicking the
+notification and the Refresh button work.
 '@
     Set-Content -Path (Join-Path $app 'READ-ME-FIRST.txt') -Value $readme -Encoding utf8
 

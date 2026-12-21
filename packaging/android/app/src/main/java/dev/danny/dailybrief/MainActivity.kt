@@ -87,7 +87,8 @@ private fun RootScreen() {
 
     suspend fun refreshStatus() {
         status = Brief.status(context)
-        cityInput = status.city
+        // Not while the field is open: a resume must not undo what was typed.
+        if (!editingCity) cityInput = status.city
     }
 
     LaunchedEffect(Unit) {

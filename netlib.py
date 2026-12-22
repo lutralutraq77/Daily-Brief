@@ -291,10 +291,12 @@ _TAG_NAMES = (
     "jats:[a-z-]+|mml:[a-z-]+"
 )
 # A '<' that does not open a known tag is text: "k<n", "Vec<T>", "<i and j".
-# A tag name must be followed by its end, an attribute, or the end of the string
-# (a feed description cut off mid-tag).
+# A tag name must be followed by its end, an attribute or the end of the string (a
+# description cut off mid-tag), after any attributes that take no value.
+_BARE_ATTRS = "allowfullscreen|autoplay|controls|download|hidden|loop|muted|open|playsinline"
 _NOT_A_TAG = re.compile(
-    rf"<(?!!|\?|/?(?:{_TAG_NAMES})(?:\s*/?>|\s+[\w:.-]+\s*=|\s*$))", re.I
+    rf"<(?!!|\?|/?(?:{_TAG_NAMES})"
+    rf"(?:\s+(?:{_BARE_ATTRS})(?![\w:.-]))*(?:\s*/?>|\s+[\w:.-]+\s*=|\s*$))", re.I
 )
 
 

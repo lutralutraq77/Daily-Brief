@@ -168,6 +168,8 @@ class TextTests(unittest.TestCase):
             self.assertEqual(netlib.clean_text(text), text)
         self.assertEqual(netlib.clean_text('<p>Hello <a href="x>y">there</a><br/></p>'), "Hello there")
         self.assertEqual(netlib.clean_text('Cut off <a href="https://exa'), "Cut off")
+        self.assertEqual(netlib.clean_text('<video controls src="a">Hi</video>'), "Hi")
+        self.assertEqual(netlib.clean_text("<details open>Hi</details>"), "Hi")
 
     def test_odd_dates_and_queries(self):
         self.assertIsNone(netlib.parse_when("0001-01-01T00:00:00+01:00"))

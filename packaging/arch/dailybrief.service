@@ -1,10 +1,8 @@
 [Unit]
 Description=Generate the daily brief
 Documentation=file:/usr/share/doc/dailybrief/README.md
-# The collectors all need the network; without this the 08:00 run on a laptop
-# that has just woken up fails every source at once and writes an empty brief.
-After=network-online.target
-Wants=network-online.target
+# A user unit cannot wait for the system's network-online.target. A run made
+# before the network is up is retried by the timer instead.
 
 [Service]
 Type=oneshot

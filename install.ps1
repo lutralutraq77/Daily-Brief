@@ -44,6 +44,11 @@ if (-not $Pythonw) {
 if (-not $Pythonw -or -not (Test-Path $Pythonw)) {
     throw "Could not find pythonw.exe. Pass one explicitly: -Pythonw 'C:\Path\pythonw.exe'"
 }
+# Piped so PowerShell waits for pythonw and sets $LASTEXITCODE.
+& $Pythonw -c 'import sys; sys.exit(sys.version_info < (3, 12))' | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "Daily Brief needs Python 3.12 or newer, and $Pythonw is not. Pass a newer one with -Pythonw."
+}
 Write-Host "Python      : $Pythonw"
 
 # --- icon -------------------------------------------------------------------
@@ -119,14 +124,18 @@ else {
     $daily = New-ScheduledTaskTrigger -Daily -At $at
     $logon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
     $logon.Delay = 'PT3M'      # let the desktop and the network settle first
-    $trigger = @($daily, $logon)
+    # Retries: `run` skips once today's brief exists, so these only do work
+    # after a run that failed or fetched nothing.
+    $retry1 = New-ScheduledTaskTrigger -Daily -At $at.AddHours(1)
+    $retry2 = New-ScheduledTaskTrigger -Daily -At $at.AddHours(4)
+    $trigger = @($daily, $logon, $retry1, $retry2)
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
         -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30) `
         -MultipleInstances IgnoreNew -RestartCount 2 -RestartInterval (New-TimeSpan -Minutes 5)
     $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
-        -Principal $principal -Description 'Generates the daily brief with Claude Code and shows a toast.' `
+        -Principal $principal -Description 'Generates the daily brief and shows a toast.' `
         -Force | Out-Null
 
     $info = Get-ScheduledTaskInfo -TaskName $TaskName

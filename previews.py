@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from netlib import clean_text, scrub
+from netlib import clean_text
 
 
 def safe_link(value: str) -> str:
@@ -25,7 +25,7 @@ def reading_previews(sections: dict, date: str) -> dict:
         if sec is None:
             card["note"] = "This source is not enabled."
         elif not sec.usable or not sec.data:
-            card.update(status=sec.status, note=clean_text(scrub(sec.reason or "No article available."), 240))
+            card.update(status=sec.status, note=clean_text(sec.reason or "No article available.", 240))
         else:
             if name == "paper":
                 d = sec.data
@@ -39,7 +39,7 @@ def reading_previews(sections: dict, date: str) -> dict:
             card.update(status="ok", title=clean_text(title, 220), summary=clean_text(summary, 460),
                         url=safe_link(url), source=clean_text(source, 100),
                         published=published.isoformat() if published else "",
-                        note=clean_text(scrub(sec.detail.get("stale") or sec.reason or ""), 240))
+                        note=clean_text(sec.detail.get("stale") or sec.reason or "", 240))
         result[name] = card
     return result
 

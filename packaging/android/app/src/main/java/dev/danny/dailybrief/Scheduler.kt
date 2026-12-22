@@ -3,52 +3,49 @@ package dev.danny.dailybrief
 import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
-import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 object Scheduler {
 
-    private const val DAILY = "dailybrief-daily"
-    private const val NOW = "dailybrief-now"
+    private const val DAILY = "dailybrief-next"
+
+    // Up to 1.6.0 this was periodic work, which runs 24 h after the previous run
+    // finished, so one late run moved every later one.
+    private const val OLD_PERIODIC = "dailybrief-daily"
 
     private val network = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
     /**
-     * Runs once a day, first firing at the next [hour]:00.
+     * Runs once a day at about [hour]:00. Each run is a one-off that books the
+     * next, so the time is worked out from the clock every day.
      *
-     * WorkManager is not an alarm clock -- it batches work and will drift by
-     * minutes. That is the right trade here: a brief that arrives at 08:04
-     * instead of 08:00 is fine, and an exact alarm would cost battery for
-     * nothing.
+     * WorkManager is not an alarm clock -- it batches work and can be minutes
+     * late. A brief at 08:04 is fine, and an exact alarm would cost battery.
      */
-    fun scheduleDaily(context: Context, hour: Int = 8) {
-        val request = PeriodicWorkRequestBuilder<BriefWorker>(1, TimeUnit.DAYS)
+    fun scheduleDaily(context: Context, hour: Int = 8) =
+        // KEEP: this runs on every launch and must not move a pending run.
+        enqueue(context, ExistingWorkPolicy.KEEP, hour)
+
+    /** Books the next day's run. Called by the worker as it finishes. */
+    fun scheduleNext(context: Context, hour: Int = 8) =
+        enqueue(context, ExistingWorkPolicy.APPEND_OR_REPLACE, hour)
+
+    private fun enqueue(context: Context, policy: ExistingWorkPolicy, hour: Int) {
+        val request = OneTimeWorkRequestBuilder<BriefWorker>()
             .setConstraints(network)
             .setInitialDelay(millisUntil(hour), TimeUnit.MILLISECONDS)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
             .build()
-        WorkManager.getInstance(context.applicationContext)
-            // KEEP, not UPDATE: this runs on every launch, and UPDATE re-applies
-            // initialDelay against the ORIGINAL lastEnqueueTime, so opening the
-            // app before the first run drags the daily slot to that moment.
-            // KEEP still creates the work on first launch and after a cancel.
-            .enqueueUniquePeriodicWork(DAILY, ExistingPeriodicWorkPolicy.KEEP, request)
-    }
-
-    fun runNow(context: Context) {
-        val request = OneTimeWorkRequestBuilder<BriefWorker>()
-            .setConstraints(network)
-            .build()
-        WorkManager.getInstance(context.applicationContext)
-            .enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, request)
+        val work = WorkManager.getInstance(context.applicationContext)
+        work.cancelUniqueWork(OLD_PERIODIC)
+        work.enqueueUniqueWork(DAILY, policy, request)
     }
 
     private fun millisUntil(hour: Int): Long {

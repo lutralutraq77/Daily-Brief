@@ -23,9 +23,8 @@ val hasReleaseKeystore = keystoreProps.getProperty("storeFile") != null
  * the moment a module is added, and the app then fails at runtime with
  * ModuleNotFoundError deep inside a collector.
  *
- * The glob is safe because it is limited to *.py at the top level. The secrets
- * in this repo are config.json and calendars.txt -- the latter holds a Google
- * secret iCal URL, a permanent bearer token -- and neither matches.
+ * The glob is safe because it is limited to *.py at the top level, so
+ * config.json and the other personal files never match.
  */
 val pythonModules = listOf("*.py")
 
@@ -57,8 +56,8 @@ android {
         targetSdk = 35
         // versionCode must increase or Android refuses to install the new APK
         // over the old one -- it is the only field the installer compares.
-        versionCode = 6
-        versionName = "1.6.0"
+        versionCode = 7
+        versionName = "1.7.0"
 
         // ABIs are declared per flavour below, not here.
     }
@@ -117,8 +116,6 @@ android {
     }
 
     compileOptions {
-        // java.time is used by the planner and preview dates on API 24–25.
-        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -147,23 +144,17 @@ chaquopy {
 }
 
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
-    // material-icons-core only. The app draws six icons; material-icons-extended
-    // dexed to 21.8 MiB (11,105 classes) to supply three of them, which is 4.0
-    // MiB of the deflated APK and what pushed the build into a second dex file.
-    // Place, Refresh and Delete come from core; Article, CalendarMonth and
-    // GridView are vendored in Icons.kt with the library's own path data.
-    // core is already on the classpath via material3 -- named here so that stays
-    // true if material3 ever stops pulling it in.
+    // material-icons-core only (Place and Refresh): material-icons-extended is
+    // several MiB of dex. core is already on the classpath via material3 --
+    // named here so that stays true if material3 ever stops pulling it in.
     implementation("androidx.compose.material:material-icons-core")
 
     implementation("androidx.work:work-runtime-ktx:2.9.1")

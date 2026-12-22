@@ -16,43 +16,18 @@
     "clock": "24h"
   },
   "sections": [
-    "calendar",
-    "threexthree",
     "weather",
-    "news",
+    "science",
+    "climate",
+    "nature",
+    "film",
     "tech",
-    "onthisday",
-    "bankholiday",
-    "audio",
     "paper",
-    "featured"
+    "featured",
+    "onthisday",
+    "bankholiday"
   ],
-  "feeds": [
-    {
-      "section": "news",
-      "max_items": 2,
-      "max_age_hours": 24,
-      "enabled": true,
-      "name": "BBC",
-      "url": "https://feeds.bbci.co.uk/news/rss.xml"
-    },
-    {
-      "section": "news",
-      "max_items": 2,
-      "max_age_hours": 24,
-      "enabled": true,
-      "name": "Guardian",
-      "url": "https://www.theguardian.com/uk/rss"
-    },
-    {
-      "section": "audio",
-      "max_items": 2,
-      "max_age_hours": 168,
-      "enabled": true,
-      "name": "CDM",
-      "url": "https://cdm.link/feed/"
-    }
-  ],
+  "feeds": null,
   "section_titles": {},
   "tech_items": 2,
   "tech_min_points": 100,
@@ -76,13 +51,11 @@
   "_location": "Set EITHER city (with country to disambiguate) OR postcode. Edit one and the coordinates re-resolve automatically on the next run. To pin exact coordinates instead, clear city and postcode and set latitude/longitude yourself. `label` and `resolved_from` are written by the program -- do not edit them by hand.",
   "_units": "temperature: celsius | fahrenheit. wind: mph | kmh | ms | kn. precipitation: mm | inch. clock: 24h | 12h. Anything unrecognised falls back to metric.",
   "_bank_holiday_division": "Set automatically from your location: england-and-wales | scotland | northern-ireland. Scotland's calendar genuinely differs.",
-  "_sections": "Which sections render. Built-ins: weather, tech, onthisday, bankholiday, threexthree. Any other name here is a feed section drawn from `feeds` below. `sources add` keeps this in step for you.",
-  "_threexthree": "The 3x3 plan -- this week's three changes and this month's topic. Reads plan.json (see plan.example.json, or run `dailybrief.py 3x3 init`). It is the one section that needs no network, so it still renders on a morning the feeds are down.",
-  "_feeds": "Manage with `dailybrief.py sources list|add|edit|remove|enable|disable|test` -- `add` fetches and parses the feed before saving, so a dead source cannot be added silently. Editing by hand works too. Each entry: name, url, section (the heading it appears under), max_items, max_age_hours (items older than this are ignored), enabled. Reuters and AP RSS are DEAD; CNN returns 200 but has been frozen since 2023.",
+  "_sections": "Which sections render. Built-ins: weather, tech, paper, featured, onthisday, bankholiday. Any other name here is a feed section. `sources add` keeps this in step for you.",
+  "_feeds": "null = the built-in feeds. Manage with `dailybrief.py sources list|add|edit|remove|enable|disable|test` -- `add` fetches and parses the feed before saving, so a dead source cannot be added silently. Editing by hand works too. Each entry: name, url, section (the heading it appears under), max_items, max_age_hours (items older than this are ignored), enabled. Reuters and AP RSS are DEAD; CNN returns 200 but has been frozen since 2023.",
   "_section_titles": "Override a section heading, e.g. {\"audio\": \"Audio & DSP\"}. Sensible defaults exist for news, tech, audio, sport, science, climate, nature, film and local.",
   "_browser": "\"auto\" picks Edge/Chrome for a chromeless app window; \"default\" uses your default browser; or give a full path to an exe.",
   "_claude": "Only used when engine is claude/auto. Tools are empty because the data is already fetched -- Claude writes, it does not research.",
-  "calendar_emails": [],
   "paper_categories": [
     "eess.AS",
     "cs.SD"

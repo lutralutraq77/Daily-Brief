@@ -11,7 +11,7 @@
 pkgname=dailybrief
 pkgver=1.5.0
 pkgrel=1
-pkgdesc="Credential-free morning briefing: weather, calendar, headlines and papers"
+pkgdesc="Credential-free morning briefing: weather, headlines and papers"
 arch=('any')
 url="https://github.com/local/dailybrief"
 license=('custom:unlicensed')
@@ -30,7 +30,7 @@ _srcroot="$(realpath "${startdir}/../..")"
 
 # Every top-level module, not a hand-maintained list: a list goes stale as soon
 # as a module is added and the app then dies at runtime with ModuleNotFoundError.
-# Safe as a glob because the secrets here are config.json and calendars.txt.
+# Safe as a glob because personal files such as config.json are not *.py.
 
 build() {
   cd "$_srcroot"
@@ -72,11 +72,8 @@ package() {
   install -Dm644 "$srcdir/gen/icon.png" \
     "$pkgdir/usr/share/icons/hicolor/256x256/apps/dailybrief.png"
 
-  # Shipped as examples, never as live config: calendars.txt holds a Google
-  # secret iCal URL, which is a permanent bearer token for the whole calendar.
+  # Shipped as an example, never as live config.
   install -Dm644 "config.example.json" \
     "$pkgdir/usr/share/doc/$pkgname/config.example.json"
-  install -Dm644 "calendars.example.txt" \
-    "$pkgdir/usr/share/doc/$pkgname/calendars.example.txt"
   install -Dm644 "README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

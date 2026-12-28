@@ -1,0 +1,22 @@
+Daily Brief for Windows
+=======================
+
+  DailyBrief.exe    the command line: run, status, check, sources, setup
+  DailyBriefw.exe   the same program without a console window, for the daily
+                    run, the notification and the Refresh button
+
+First run, in a terminal opened in this folder:
+
+  1. .\DailyBrief.exe setup "Your City" --country GB
+  2. .\DailyBrief.exe run --open
+  3. .\DailyBrief.exe install --time 08:00
+
+Step 3 is optional. It adds the daily task, the Start Menu shortcut and the
+name shown on notifications, all for your user only. "uninstall" removes them.
+
+Everything the program writes (config.json, briefs, logs, state.json) lives in
+this folder, beside the exe. To put it somewhere else, set DAILYBRIEF_HOME.
+If you move the folder, run "install" again.
+
+Coming from 2.x: copy config.json and the briefs folder from the old folder into
+this one, then run "install". It takes over the old daily task.

@@ -1,0 +1,243 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base target="_blank">
+<title>Daily Brief - Thursday 13 August</title>
+<meta name="generated" content="NOW">
+<style>
+/* Deliberately no webfont import. Fetching a font meant a brief built entirely
+   from keyless local sources still called out to a Google server every time it
+   was opened -- on a phone chosen to avoid exactly that -- and did it on the
+   render path, so the text waited on the network to paint. The design asks for
+   the system UI font anyway: -apple-system resolves on Apple platforms, and
+   system-ui gives Segoe UI on Windows and Roboto on Android at no network cost.
+*/
+:root {
+  color-scheme: dark;
+  /* Apple HIG dark tokens -- every value from the design file. */
+  --bg: #1c1c1e;
+  --group: #2c2c2e;
+  --group-2: #3a3a3c;
+  --sep: #48484a;
+  --label: #ffffff;
+  --label-2: rgba(235,235,245,0.60);
+  --label-3: rgba(235,235,245,0.30);
+  --tint: #7d7aff;
+  --orange: #ffd60a;
+  --teal: #66d4cf;
+  --indigo: #ff9f0a;
+  --pink: #dedcff;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--label);
+  font-family: var(--font); -webkit-font-smoothing: antialiased;
+}
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; border-radius: 6px; }
+::selection { background: rgba(125,122,255,0.35); }
+
+.app { min-height: 100vh; background: var(--bg); display: flex; justify-content: center; }
+/* overflow-wrap must be `anywhere`, not `break-word`: only `anywhere` counts
+   towards a track's intrinsic min-content size, so `break-word` would leave the
+   grids below exactly as wide as the longest bare URL and fix nothing. */
+.col { width: 100%; max-width: 430px; padding-bottom: 48px; overflow-wrap: anywhere; }
+
+/* ---- large-title nav bar ---- */
+.nav { padding: 8px 16px 10px; border-bottom: 0.5px solid var(--sep); }
+.nav.sticky {
+  position: sticky; top: 0; z-index: 10; background: rgba(28,28,30,0.82);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+.nav-row { display: flex; align-items: center; justify-content: flex-end; gap: 16px; min-height: 32px; }
+.nav-btn { font-size: 17px; letter-spacing: -0.4px; color: var(--tint); cursor: pointer; text-decoration: none; }
+.nav-btn.busy { opacity: 0.45; pointer-events: none; }
+.nav h1 { margin: 2px 0 0; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: 0.37px; }
+.nav p { margin: 2px 0 0; font-size: 15px; line-height: 20px; letter-spacing: -0.24px; color: var(--label-2); }
+
+/* ---- section rhythm ---- */
+.stack { padding: 0 16px; display: grid; gap: 28px; margin-top: 20px; }
+.stack > section { min-width: 0; }
+section > * + * { margin-top: 12px; }
+section > h2 + * { margin-top: 0; }
+h2 {
+  margin: 0 0 7px 16px; display: flex; align-items: center; gap: 7px;
+  font-size: 13px; line-height: 18px; font-weight: 400; letter-spacing: -0.08px;
+  text-transform: uppercase; color: var(--label-2);
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--tint); }
+.dot-tint { background: var(--tint); }
+.dot-teal { background: var(--teal); }
+.dot-orange { background: var(--orange); }
+.dot-indigo { background: var(--indigo); }
+.dot-pink { background: var(--pink); }
+
+/* ---- inset grouped content ---- */
+.card { background: var(--group); border-radius: 14px; padding: 16px; }
+.list { background: var(--group); border-radius: 14px; overflow: hidden; }
+/* minmax(0, 1fr), not 1fr: a 1fr track keeps an automatic minimum of
+   min-content, so one unbreakable token (a bare meeting URL) widens the row
+   past the viewport and scrolls the whole page sideways. */
+.row {
+  position: relative; display: grid; align-items: center; gap: 12px; min-width: 0;
+  min-height: 56px; padding: 11px 16px; text-decoration: none; color: var(--label);
+}
+.row + .row::before {
+  content: ""; position: absolute; left: 16px; right: 0; top: 0;
+  height: 0.5px; background: var(--sep);
+}
+a.row:hover { background: var(--group-2); }
+.row .t { font-size: 17px; line-height: 22px; letter-spacing: -0.4px; text-wrap: pretty; }
+.row .m { font-size: 13px; line-height: 17px; letter-spacing: -0.08px; color: var(--label-2); }
+.body { display: grid; gap: 1px; min-width: 0; }
+.chev { font-size: 17px; color: var(--label-3); }
+.empty {
+  min-height: 44px; grid-template-columns: minmax(0, 1fr);
+  font-size: 15px; line-height: 20px; letter-spacing: -0.24px; color: var(--label-2);
+}
+/* The iOS grouped-list footer: explanatory text, aligned to the group's text
+   inset rather than its edge. */
+.note { margin: 7px 16px 0; font-size: 13px; line-height: 18px; letter-spacing: -0.08px; color: var(--label-2); }
+.note strong { color: var(--label); font-weight: 600; }
+.lede { margin: 0; font-size: 16px; line-height: 21px; letter-spacing: -0.24px; color: var(--label-2); text-wrap: pretty; }
+code { font-family: var(--mono); font-size: 0.86em; background: var(--group-2); padding: 1.5px 5px; border-radius: 5px; }
+
+/* ---- weather ---- */
+.wx { padding: 16px 16px 18px; }
+.wx-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.wx-cond { margin: 0 0 2px; font-size: 13px; line-height: 16px; letter-spacing: -0.08px; color: var(--label-2); }
+.wx-now { display: flex; align-items: flex-start; gap: 1px; }
+.wx-now .n { font-size: 52px; line-height: 52px; font-weight: 200; letter-spacing: -1.5px; }
+.wx-now .u { font-size: 20px; line-height: 24px; font-weight: 300; color: var(--label-2); padding-top: 4px; }
+.wx-hl { margin: 0; text-align: right; font-size: 15px; line-height: 20px; letter-spacing: -0.24px; color: var(--label-2); max-width: 20ch; }
+.wx-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-top: 16px; border-top: 0.5px solid var(--sep); padding-top: 14px; }
+.wx-stat { display: grid; gap: 2px; min-width: 0; }
+.wx-stat .k { font-size: 11px; letter-spacing: 0.06px; text-transform: uppercase; color: var(--label-3); }
+.wx-stat .v { font-size: 17px; letter-spacing: -0.4px; overflow-wrap: normal; }
+.nb { white-space: nowrap; }
+
+/* ---- story rows ---- */
+.story { grid-template-columns: minmax(0, 1fr) auto; }
+/* ---- feature cards ---- */
+.kicker { margin: 0 0 6px; font-size: 12px; line-height: 16px; color: var(--tint); font-variant-numeric: tabular-nums; }
+.card-title { display: block; font-size: 20px; line-height: 25px; font-weight: 600; letter-spacing: -0.45px; color: var(--label); text-decoration: none; text-wrap: pretty; }
+a.card-title:hover { color: var(--tint); }
+.card-body { margin: 8px 0 0; font-size: 15px; line-height: 21px; letter-spacing: -0.24px; color: var(--label-2); text-wrap: pretty; }
+.actions { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.pill {
+  display: inline-flex; align-items: center; justify-content: center; height: 34px;
+  padding: 0 16px; border-radius: 17px; background: var(--tint); color: #fff;
+  font-size: 15px; font-weight: 600; letter-spacing: -0.24px; text-decoration: none; flex: none;
+}
+.pill:hover { filter: brightness(0.92); }
+.byline { margin-left: auto; text-align: right; font-size: 12px; line-height: 16px; color: var(--label-3); }
+
+/* ---- on this day ---- */
+.otd { background: var(--pink); border-radius: 14px; padding: 16px; }
+.otd p { margin: 0; font-size: 16px; line-height: 22px; letter-spacing: -0.31px; color: #1e1c4d; text-wrap: pretty; }
+.otd .yr { font-weight: 600; }
+
+/* ---- notices and status ---- */
+.notice {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start;
+  background: var(--group); border-radius: 14px; padding: 14px 16px;
+  font-size: 15px; line-height: 20px; letter-spacing: -0.24px;
+}
+.notice .dot { background: var(--orange); margin-top: 6px; }
+.status { margin: 0; text-align: center; font-size: 13px; line-height: 18px; letter-spacing: -0.08px; color: var(--label-3); }
+/* A failed source must not read as quietly as a healthy one. The line already
+   names what broke; the colour is what makes you look at it. */
+.status.bad { color: var(--orange); }
+
+/* ---- prose fallback: the Claude engine and every error page render here ---- */
+.prose { background: var(--group); border-radius: 14px; padding: 16px; }
+.prose > :last-child, .prose .error > :last-child { margin-bottom: 0; }
+.prose h1 { margin: 0 0 10px; font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -0.4px; }
+.prose h2 { display: block; margin: 22px 0 8px; }
+.prose > h2:first-child { margin-top: 0; }
+.prose h3, .prose h4, .prose h5, .prose h6 { margin: 18px 0 6px; font-size: 17px; line-height: 22px; font-weight: 600; letter-spacing: -0.4px; }
+.prose p, .prose li { font-size: 15px; line-height: 21px; letter-spacing: -0.24px; color: var(--label-2); }
+.prose p { margin: 0 0 10px; }
+.prose li { margin: 4px 0; }
+.prose ul, .prose ol { margin: 0 0 10px; padding-left: 22px; }
+.prose a { color: var(--tint); text-decoration: none; }
+.prose a:hover { text-decoration: underline; }
+.prose pre { background: var(--bg); border-radius: 10px; padding: 12px 14px; margin: 0 0 10px; overflow-x: auto; }
+.prose pre code { background: none; padding: 0; font-size: 13px; }
+.prose blockquote { margin: 0 0 10px; padding: 2px 0 2px 14px; border-left: 3px solid var(--tint); }
+.prose hr { border: 0; border-top: 0.5px solid var(--sep); margin: 16px 0; }
+.prose .table-wrap { overflow-x: auto; margin: 0 0 10px; }
+.prose table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.prose th, .prose td { padding: 8px 10px; border-bottom: 0.5px solid var(--sep); }
+.prose th { color: var(--label-2); font-weight: 600; }
+.prose .error { background: var(--bg); border-radius: 10px; padding: 16px; margin: 0 0 10px; }
+.prose .error h3 { margin-top: 0; }
+/* The error well is already --bg; a --bg code block inside it would vanish. */
+.prose .error pre { background: var(--group-2); }
+</style>
+<div class="app">
+  <div class="col">
+    <header class="nav sticky">
+      <div class="nav-row"><a class="nav-btn" id="refresh" href="dailybrief:refresh" target="_self" title="Regenerate today's brief">Refresh</a></div>
+      <h1>Thursday 13 August</h1>
+      <p>Edinburgh · NOW</p>
+    </header>
+    <main class="stack">
+<section><p class="lede">Light rain, 18°/-0°C, rain 63%, 7 things to read</p></section>
+<section><div class="notice"><span class="dot"></span><span>System clock is 45 min off &lt;network&gt; time</span></div></section>
+<section><div class="card wx"><div class="wx-top"><div><p class="wx-cond">Light rain</p><div class="wx-now"><span class="n">16</span><span class="u">°C</span></div></div><p class="wx-hl">H:18° L:-0°<br>Currently overcast</p></div><div class="wx-stats"><div class="wx-stat"><span class="k">Rain</span><span class="v">63%</span></div><div class="wx-stat"><span class="k">Wind</span><span class="v">21 mph</span></div><div class="wx-stat"><span class="k">Sun</span><span class="v"><span class="nb">05:37</span>–<wbr><span class="nb">20:51</span></span></div></div></div><p class="note"><strong>Summer bank holiday</strong> bank holiday in 4 days (Mon 17 Aug).</p></section>
+<section><h2><span class="dot dot-tint"></span>Science</h2><div class="list"><a class="row story" href="https://phys.org/news/1.html" rel="noopener noreferrer"><span class="body"><span class="t">Quantum leap &amp; more [new]</span><span class="m">Phys.org · 07:00</span></span><span class="chev">›</span></a><a class="row story" href="https://phys.org/news/2_(x).html" rel="noopener noreferrer"><span class="body"><span class="t">A comet’s tail</span><span class="m">Phys.org · 06:00</span></span><span class="chev">›</span></a></div><p class="note">partial: Guardian Science: HTTP 403</p></section>
+<section><h2><span class="dot dot-teal"></span>Climate</h2><div class="list"><a class="row story" href="https://www.carbonbrief.org/analysis" rel="noopener noreferrer"><span class="body"><span class="t">Analysis: Emissions fell</span><span class="m">Carbon Brief · 07:00</span></span><span class="chev">›</span></a><a class="row story" href="https://www.carbonbrief.org/qa" rel="noopener noreferrer"><span class="body"><span class="t">Q&amp;A: COP</span><span class="m">Carbon Brief · 15:00</span></span><span class="chev">›</span></a></div></section>
+<section><h2><span class="dot dot-orange"></span>Nature</h2><div class="list"><a class="row story" href="https://www.nature.com/b" rel="noopener noreferrer"><span class="body"><span class="t">Real research</span><span class="m">Nature · 05:00</span></span><span class="chev">›</span></a></div></section>
+<section><h2><span class="dot dot-pink"></span>Film &amp; series</h2><div class="list"><div class="row empty">Unavailable — Variety: stale (newest 16d); Hollywood Reporter: HTTP 403</div></div></section>
+<section><h2><span class="dot dot-indigo"></span>Tech</h2><div class="list"><a class="row story" href="https://www.example.com/a" rel="noopener noreferrer"><span class="body"><span class="t">Show HN: A (thing) [pdf]</span><span class="m">example.com · 321 points</span></span><span class="chev">›</span></a><a class="row story" href="https://news.ycombinator.com/item?id=3" rel="noopener noreferrer"><span class="body"><span class="t">Ask HN: What?</span><span class="m">news.ycombinator.com · 150 points</span></span><span class="chev">›</span></a></div></section>
+<section><h2>Paper of the day</h2><div class="card"><p class="kicker">arXiv 2608.01234 · eess.AS · ~1 min abstract</p><a class="card-title" href="https://arxiv.org/abs/2608.01234v2" rel="noopener noreferrer">Neural Audio Codecs &amp; You</a><p class="card-body">Abstract — We present $k&lt;n$ things. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here. Many words follow here.…</p><div class="actions"><a class="pill" href="https://arxiv.org/abs/2608.01234v2" rel="noopener noreferrer">Read</a><span class="byline">A. One, B. Two, C. Thrée et al. · submitted Wed 12 Aug</span></div></div></section>
+<section><h2>News of the day</h2><div class="list"><div class="row empty">Unavailable — HTTP 403</div></div></section>
+<section><h2>On this day</h2><div class="otd"><p><span class="yr">1835</span> — The physicist Someone discovered a comet using a telescope.</p></div></section>
+<section><p class="status bad">8 of 10 sources OK — failed: featured (HTTP 403), film (Variety: stale (newest 16d); Hollywood R) · built in 1.2s · no credentials</p></section>
+    </main>
+  </div>
+</div>
+<script>
+// The protocol handler regenerates latest.html in place; this page reloads
+// itself until the embedded generation stamp changes. State lives in
+// sessionStorage because location.reload() destroys every timer, so a
+// slow regeneration would otherwise strand the old page after one poll.
+(function () {
+  var STAMP = (document.querySelector('meta[name=generated]') || {}).content || '';
+  var btn = document.getElementById('refresh');
+  var busy = function () {
+    if (!btn) return;
+    btn.classList.add('busy');
+    btn.textContent = 'Refreshing…';
+  };
+  try {
+    var want = sessionStorage.getItem('db-refresh-from');
+    var tries = parseInt(sessionStorage.getItem('db-refresh-tries') || '0', 10);
+    if (want !== null) {
+      if (want !== STAMP || tries >= 15) {
+        sessionStorage.removeItem('db-refresh-from');   // new content arrived, or give up
+        sessionStorage.removeItem('db-refresh-tries');
+      } else {
+        busy();
+        sessionStorage.setItem('db-refresh-tries', String(tries + 1));
+        setTimeout(function () { location.replace('latest.html'); }, 4000);
+      }
+    }
+  } catch (e) { /* sessionStorage unavailable: refresh still works, one shot */ }
+  // replace('latest.html'), not reload(): a window showing an archived day's
+  // file would reload a page Refresh never rewrites and appear to do nothing.
+  // Dated briefs and latest.html are siblings, so the relative path holds.
+  if (btn) btn.addEventListener('click', function () {
+    busy();
+    try {
+      sessionStorage.setItem('db-refresh-from', STAMP);
+      sessionStorage.setItem('db-refresh-tries', '0');
+    } catch (e) {}
+    setTimeout(function () { location.replace('latest.html'); }, 4000);
+  });
+})();
+</script>

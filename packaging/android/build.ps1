@@ -1,4 +1,6 @@
-# Builds the Daily Brief Android APK.
+# Builds the Daily Brief Android APK. Needs Rust with both Android targets:
+#   rustup target add aarch64-linux-android x86_64-linux-android
+# and the NDK named in app\build.gradle.kts.
 #   powershell -ExecutionPolicy Bypass -File packaging\android\build.ps1 [assembleDebug|assembleRelease]
 
 param([string]$Task = "assembleDebug")
@@ -14,10 +16,8 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-# The build now emits one APK per ABI (see the splits block in
-# app/build.gradle.kts), so name the ABI on every line. Two files called
-# app-release.apk leave a sideloading user with no way to tell which one their
-# phone can actually run -- a worse outcome than the single fat APK was.
+# There is one APK per ABI, so name the ABI on every line: a sideloading user has
+# no other way to tell which one their phone can run.
 $apkDir = Join-Path $PSScriptRoot 'app\build\outputs\apk'
 if (-not (Test-Path $apkDir)) { throw "Gradle succeeded but $apkDir does not exist" }
 

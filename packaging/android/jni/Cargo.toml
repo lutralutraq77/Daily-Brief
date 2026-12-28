@@ -1,0 +1,15 @@
+[package]
+name = "dailybrief-android"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "The bridge between the Android app and the dailybrief library"
+publish = false
+
+[lib]
+name = "dailybrief_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+dailybrief = { path = "../../.." }
+jni = { version = "0.21", default-features = false }

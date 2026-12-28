@@ -1,10 +1,10 @@
 import java.util.Properties
+import org.gradle.internal.os.OperatingSystem
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.chaquo.python")
 }
 
 // Optional release signing; without it the release build comes out unsigned.
@@ -14,71 +14,74 @@ val keystoreProps = Properties().apply {
 }
 val hasReleaseKeystore = keystoreProps.getProperty("storeFile") != null
 
+val repoRoot: File = rootProject.projectDir.parentFile.parentFile
+
+// The NDK is pinned: r28 and newer align libraries for 16 KB memory pages by
+// default, which new phones need.
+val pinnedNdk = "28.2.13676358"
+val minAndroid = 24
+
 /**
- * The collectors are not vendored into this project -- they are copied from the
- * repository root at build time, so the Android app can never drift from the
- * desktop builds.
+ * Builds the Rust library for one ABI and leaves it where the APK is packed from.
  *
- * Every top-level .py, not a hand-maintained list: a list silently goes stale
- * the moment a module is added, and the app then fails at runtime with
- * ModuleNotFoundError deep inside a collector.
- *
- * The glob is safe because it is limited to *.py at the top level, so
- * config.json and the other personal files never match.
+ * It always runs: cargo knows better than Gradle whether anything changed, and
+ * takes well under a second when nothing has.
  */
-val pythonModules = listOf("*.py")
+abstract class CargoBuild : DefaultTask() {
+    @get:Internal abstract val workspace: DirectoryProperty
+    @get:Internal abstract val ndk: DirectoryProperty
+    @get:Input abstract val abi: Property<String>
+    @get:Input abstract val target: Property<String>
+    @get:Input abstract val api: Property<Int>
+    @get:OutputDirectory abstract val jniLibs: DirectoryProperty
+    @get:Inject abstract val exec: ExecOperations
+    @get:Inject abstract val files: FileSystemOperations
 
-val repoRoot = rootProject.projectDir.parentFile.parentFile
-
-// Generated content goes under build/, not into src/. Writing into a source
-// directory that another task consumes leaves Gradle unable to order the two,
-// and it fails the build rather than guessing.
-val generatedPythonDir = layout.buildDirectory.dir("generated/python")
-
-val syncPythonSources by tasks.registering(Sync::class) {
-    description = "Copy the shared Python collectors into the APK's Python source set."
-    from(repoRoot) { include(pythonModules) }
-    into(generatedPythonDir)
+    @TaskAction
+    fun build() {
+        val os = OperatingSystem.current()
+        val host = if (os.isWindows) "windows-x86_64" else if (os.isMacOsX) "darwin-x86_64" else "linux-x86_64"
+        val bin = ndk.get().asFile.resolve("toolchains/llvm/prebuilt/$host/bin")
+        val clang = bin.resolve("${target.get()}${api.get()}-clang" + if (os.isWindows) ".cmd" else "")
+        if (!clang.exists()) {
+            throw GradleException("NDK not found: run `sdkmanager \"ndk;${ndk.get().asFile.name}\"`")
+        }
+        val ar = bin.resolve("llvm-ar" + if (os.isWindows) ".exe" else "")
+        val name = target.get().replace('-', '_')
+        exec.exec {
+            workingDir = workspace.get().asFile
+            environment("CC_$name", clang.path)
+            environment("AR_$name", ar.path)
+            environment("CARGO_TARGET_${name.uppercase()}_LINKER", clang.path)
+            commandLine("cargo", "build", "--release", "--locked",
+                "--package", "dailybrief-android", "--target", target.get())
+        }
+        files.sync {
+            from(workspace.file("target/${target.get()}/release/libdailybrief_android.so"))
+            into(jniLibs.dir(abi.get()))
+        }
+    }
 }
-
-// Chaquopy's merge task reads the python source set directly, so it needs to be
-// told who produces those files.
-tasks.matching { it.name.matches(Regex("merge.*PythonSources")) }
-    .configureEach { dependsOn(syncPythonSources) }
 
 android {
     namespace = "dev.danny.dailybrief"
     compileSdk = 35
+    ndkVersion = pinnedNdk
 
     defaultConfig {
         applicationId = "dev.danny.dailybrief"
-        minSdk = 24
+        minSdk = minAndroid
         targetSdk = 35
         // versionCode must increase or Android refuses to install the new APK
         // over the old one -- it is the only field the installer compares.
-        versionCode = 7
-        versionName = "1.7.0"
+        versionCode = 9
+        versionName = "3.0.0"
 
         // ABIs are declared per flavour below, not here.
     }
 
-    // One APK per ABI, via flavours rather than `splits`.
-    //
-    // `splits { abi { ... } }` is the usual way to do this and it CANNOT be used
-    // with Chaquopy. The two constraints are mutually exclusive:
-    //   AGP:      "ndk abiFilters cannot be present when splits abi filters are set"
-    //   Chaquopy: "requires ndk.abiFilters: you may want to add it to defaultConfig"
-    // A flavour gets its own abiFilters, which satisfies both.
-    //
-    // Why bother: Chaquopy ships a whole ~15 MB CPython runtime per ABI. One APK
-    // carrying both meant 32.8% of it could not be dlopen'd on the device it was
-    // installed on.
-    //
-    // The cost, stated plainly: the two APKs sum to more total build storage than
-    // the single fat one did, because the ~12 MB they share is now duplicated.
-    // That is the right trade when the user downloads one of them -- but it is
-    // not free, and the build script must name the ABI in each filename or a
-    // sideloader cannot tell which file is theirs.
+    // One APK per ABI, so nobody downloads a library their phone cannot load.
+    // Flavours rather than `splits`, so each one knows which library to build.
     flavorDimensions += "abi"
     productFlavors {
         // arm64-v8a: every phone this is built for, including the GrapheneOS one.
@@ -107,10 +110,8 @@ android {
     buildTypes {
         release {
             if (hasReleaseKeystore) signingConfig = signingConfigs.getByName("release")
-            // The Python is stored as assets, which R8 does not touch, and the
-            // Kotlin shell is small. Shrinking buys little and risks Chaquopy's
-            // reflection into the runtime.
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -129,17 +130,21 @@ android {
     }
 }
 
-chaquopy {
-    defaultConfig {
-        // 3.12 or newer is required, not preferred: the collectors use PEP 701
-        // f-strings (multi-line expressions, backslash escapes inside the
-        // braces), which are a SyntaxError on 3.11 and earlier.
-        version = "3.12"
-        // Nothing to pip install: the collectors are standard library only,
-        // which is what makes this port a packaging job rather than a rewrite.
-    }
-    sourceSets {
-        getByName("main") { srcDir(generatedPythonDir.get().asFile) }
+androidComponents {
+    val rustTargets = mapOf("arm64" to ("arm64-v8a" to "aarch64-linux-android"),
+        "x86_64" to ("x86_64" to "x86_64-linux-android"))
+    onVariants { variant ->
+        val (abi, target) = rustTargets.getValue(variant.flavorName!!)
+        val cargo = tasks.register<CargoBuild>("cargo${variant.name.replaceFirstChar(Char::uppercase)}") {
+            description = "Build the Rust library for $abi."
+            workspace.set(repoRoot)
+            ndk.set(sdkComponents.sdkDirectory.map { it.dir("ndk/$pinnedNdk") })
+            this.abi.set(abi)
+            this.target.set(target)
+            api.set(minAndroid)
+            outputs.upToDateWhen { false }
+        }
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(cargo, CargoBuild::jniLibs)
     }
 }
 

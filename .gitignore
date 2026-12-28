@@ -13,19 +13,14 @@ calendars.txt
 plan.json
 
 # --- local scratch ---
-sample-preview.html
-tests/render_test.html
-*.testbak
 *.bak
 
 # --- build artefacts ---
-__pycache__/
-*.py[cod]
+target/
 dist/
 build/
 packaging/android/.gradle/
 packaging/android/.kotlin/
-packaging/android/app/src/main/python/
 packaging/arch/*.pkg.tar.zst
 packaging/arch/pkg/
 packaging/arch/src/
@@ -38,6 +33,6 @@ packaging/arch/src/
 keystore.properties
 packaging/android/local.properties
 
-# --- generated icons (rebuild with: python dailybrief.py icon) ---
+# --- generated icons (rebuild with: dailybrief icon) ---
 icon.png
 icon.ico

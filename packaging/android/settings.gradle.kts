@@ -3,8 +3,6 @@ pluginManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
-        // Chaquopy, the plugin that embeds CPython in the APK.
-        maven { url = uri("https://chaquo.com/maven") }
     }
 }
 
@@ -13,7 +11,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("https://chaquo.com/maven") }
     }
 }
 

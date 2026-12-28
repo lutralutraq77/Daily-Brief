@@ -1,0 +1,74 @@
+[workspace]
+members = ["packaging/android/jni"]
+
+[workspace.package]
+version = "3.0.0"
+edition = "2024"
+rust-version = "1.88"
+
+[package]
+name = "dailybrief"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Credential-free morning briefing: weather, headlines and papers"
+repository = "https://github.com/lutralutraq77/Daily-Brief"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "dailybrief"
+path = "src/main.rs"
+
+# The same program without a console window, for the 08:00 task on Windows.
+[[bin]]
+name = "dailybriefw"
+path = "src/main_windowless.rs"
+required-features = ["windowless"]
+
+[features]
+windowless = []
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["now"] }
+flate2 = "1"
+roxmltree = "0.21"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+unicode-normalization = "0.1"
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider"] }
+
+# The phone has no certificate folder that every Android version agrees on, so
+# the app carries Mozilla's list, as 2.0.0 did. Desktops use the system's own.
+[target.'cfg(target_os = "android")'.dependencies]
+ureq = { version = "3.6", default-features = false, features = ["rustls-webpki-roots"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rustls-native-certs = "0.8"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+windows-registry = "0.6"
+windows = { version = "0.62", features = [
+    "Data_Xml_Dom",
+    "UI_Notifications",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# The .exe icon. Used only when the target is Windows, from any host.
+[build-dependencies]
+flate2 = "1"
+winresource = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true

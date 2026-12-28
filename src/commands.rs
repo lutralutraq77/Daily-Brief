@@ -633,7 +633,7 @@ fn list_feeds(cfg: &Config, feeds: &[Feed]) -> i32 {
         say!("{mark} {:width$}  {:<10} {:>3} {age:>7}  {}", f.name, f.section, f.max_items, f.url);
     }
     let on = config::sections(cfg);
-    let builtins = ["weather", "tech", "paper", "featured", "onthisday", "bankholiday"];
+    let builtins = ["weather", "tech", "onthisday", "bankholiday"];
     let builtins = builtins.map(String::from).into_iter().filter(|s| on.contains(s)).collect();
     say!("\nBuilt-in sections on: {}", or_none(builtins));
     let live = feed_sections(cfg).into_iter().map(|(name, _)| name).collect();

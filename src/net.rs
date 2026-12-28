@@ -85,6 +85,7 @@ fn agent() -> &'static Agent {
         Agent::config_builder()
             .tls_config(tls)
             .http_status_as_error(false)
+            .max_redirects_will_error(false)
             .user_agent(USER_AGENT)
             .proxy(None)
             .build()
@@ -147,7 +148,6 @@ fn fetch_once(req: &Request) -> Result<Response, Attempt> {
     let give_up = |reason: String| Attempt::GiveUp(fail(reason));
     let explain = |e: Error| match e {
         Error::Http(_) | Error::BadUri(_) => give_up("invalid address".into()),
-        Error::TooManyRedirects => give_up("too many redirects".into()),
         Error::Tls(e) => give_up(format!("TLS failure: {e}")),
         Error::Rustls(e) => give_up(format!("TLS failure: {e}")),
         Error::Timeout(_) => retry(format!("timed out after {}s", req.timeout.as_secs())),

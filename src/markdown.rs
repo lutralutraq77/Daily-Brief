@@ -461,16 +461,20 @@ pub fn split_tldr(md: &str) -> (String, String) {
 }
 
 /// `TLDR: text`, also as `TL;DR` and in bold.
+///
+/// The colon and the bold marks are optional, but something has to be the text:
+/// when nothing else is left, they are.
 fn tldr_text(line: &str) -> Option<&str> {
-    fn skip<'a>(s: &'a str, prefix: &str) -> &'a str {
-        s.strip_prefix(prefix).unwrap_or(s)
-    }
     fn word<'a>(s: &'a str, word: &str) -> Option<&'a str> {
         s.get(..word.len())?.eq_ignore_ascii_case(word).then(|| &s[word.len()..])
     }
-    let s = word(skip(trimmed_start(line), "**"), "tl")?;
-    let s = word(skip(s, ";"), "dr")?;
-    let s = skip(skip(s, ":"), "**");
-    let s = s.strip_suffix("**").unwrap_or(s).trim_matches(is_ws);
-    (!s.is_empty()).then_some(s)
+    let line = trimmed_start(line);
+    let s = word(line.strip_prefix("**").unwrap_or(line), "tl")?;
+    let s = word(s.strip_prefix(';').unwrap_or(s), "dr")?;
+    let colon = s.strip_prefix(':').unwrap_or(s);
+    let bold = colon.strip_prefix("**").unwrap_or(colon);
+    let s = [bold, colon, s].into_iter().find(|s| !s.is_empty())?;
+    let inner = s.strip_suffix("**").unwrap_or(s).trim_matches(is_ws);
+    let text = if inner.is_empty() { s.trim_matches(is_ws) } else { inner };
+    (!text.is_empty()).then_some(text)
 }

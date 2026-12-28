@@ -101,9 +101,9 @@ pub fn user_home() -> PathBuf {
 
 /// The directory holding config.json, briefs, logs and state.
 ///
-/// Windows keeps everything beside the program, so the folder is the install.
-/// Elsewhere the program usually sits in a shared `bin`, so data goes to XDG
-/// unless a config.json beside the program says this copy is self-contained.
+/// Everything sits beside the program when that folder is the user's own: any
+/// Windows install, an unpacked release, or a checkout. A program in a shared
+/// `bin` keeps its data where XDG says instead.
 fn app_home() -> PathBuf {
     if let Some(home) = env::var_os("DAILYBRIEF_HOME").filter(|h| !h.is_empty()) {
         let home = PathBuf::from(home);
@@ -113,13 +113,36 @@ fn app_home() -> PathBuf {
         };
     }
     let here = exe_dir();
-    if cfg!(windows) || here.join("config.json").exists() {
+    let built = here.parent().filter(|p| p.ends_with("target")).and_then(Path::parent);
+    if let Some(folder) = [Some(&*here), built].into_iter().flatten().find(|d| self_contained(d)) {
+        return folder.to_owned();
+    }
+    if cfg!(windows) {
         return here;
     }
     env::var_os("XDG_DATA_HOME")
         .filter(|d| !d.is_empty())
         .map_or_else(|| user_home().join(".local/share"), PathBuf::from)
         .join("dailybrief")
+}
+
+fn self_contained(dir: &Path) -> bool {
+    let ours = ["config.json", "config.example.json"].iter().any(|f| dir.join(f).exists());
+    let shared = ["/usr", "/opt", "/nix/store"].iter().any(|p| dir.starts_with(p));
+    ours && !shared && writable(dir)
+}
+
+#[cfg(unix)]
+fn writable(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes());
+    // SAFETY: the path is a valid C string that outlives the call.
+    path.is_ok_and(|p| unsafe { libc::access(p.as_ptr(), libc::W_OK) } == 0)
+}
+
+#[cfg(not(unix))]
+fn writable(_: &Path) -> bool {
+    true
 }
 
 /// Show a desktop notification. False means the user was not told.

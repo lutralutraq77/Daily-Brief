@@ -230,8 +230,7 @@ fn parse(cmd: &Cmd, given: &[String]) -> Result<Parsed, Stop> {
     let mut given = given.iter();
     let mut only_places = false;
     while let Some(word) = given.next() {
-        let negative = word.starts_with('-') && word[1..].parse::<f64>().is_ok();
-        if only_places || !word.starts_with('-') || word == "-" || negative {
+        if only_places || !is_option(word) {
             let Some(place) = places.next() else {
                 return fail(format!("unrecognized arguments: {word}"));
             };
@@ -254,8 +253,7 @@ fn parse(cmd: &Cmd, given: &[String]) -> Result<Parsed, Stop> {
                     out.0.push((option.name, String::new()));
                     continue;
                 }
-                let takes = |w: &&String| !w.starts_with("--");
-                value = value.or_else(|| given.next().filter(takes).cloned());
+                value = value.or_else(|| given.next().filter(|w| !is_option(w)).cloned());
                 let Some(value) = value else {
                     return fail(format!("argument {}: expected one argument", option.name));
                 };
@@ -270,6 +268,15 @@ fn parse(cmd: &Cmd, given: &[String]) -> Result<Parsed, Stop> {
         }
         _ => Ok(out),
     }
+}
+
+/// Whether a word is written like an option. A lone dash, a negative number and a
+/// phrase with a space in it are not.
+fn is_option(word: &str) -> bool {
+    let Some(rest) = word.strip_prefix('-').filter(|r| !r.is_empty()) else { return false };
+    let number =
+        rest.bytes().all(|b| b.is_ascii_digit() || b == b'.') && rest.parse::<f64>().is_ok();
+    !number && (word.contains('=') || !word.contains(' '))
 }
 
 /// An option by its name, or by the start of it when that fits only one.
@@ -418,6 +425,7 @@ mod tests {
             &["setup", "--wind", "furlongs"],
             &["setup", "--country"],
             &["setup", "--country", "--pick", "1"],
+            &["setup", "--country", "-x"],
         ] {
             assert!(matches!(try_parse(bad), Err(Stop::Error(_))), "{bad:?}");
         }

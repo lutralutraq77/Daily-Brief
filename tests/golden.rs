@@ -63,11 +63,12 @@ fn call(name: &str, args: &[Value]) -> Value {
         "abroad" => json!(location::abroad(s(0))),
         "feeds" => {
             let cfg = map(0);
-            let fields =
-                ["name", "url", "section", "max_items", "max_age_hours", "enabled", "skip_titles"];
             let feeds: Vec<Value> = sources::configured_feeds(&cfg)
                 .iter()
-                .map(|f| fields.iter().map(|k| f.to_json()[k].clone()).collect())
+                .map(|f| {
+                    let (items, age) = (f.max_items, f.max_age_hours);
+                    json!([f.name, f.url, f.section, items, age, f.enabled, f.skip_titles])
+                })
                 .collect();
             let sizes: Vec<Value> =
                 sources::feed_sections(&cfg).iter().map(|(n, f)| json!([n, f.len()])).collect();

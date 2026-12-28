@@ -171,7 +171,7 @@ pub fn install(app: &App, time: &str, task: Option<&str>, desktop: bool) -> Outc
         None => say!("Task        : skipped (--skip-task)"),
         Some(name) => {
             schedule(app, &program, name, at)?;
-            say!("Task        : '{name}' daily at {time}");
+            say!("Task        : '{name}' daily at {time}{}", next_run(name));
             say!("              Plus a logon trigger, so a day the PC was off at {time} still");
             say!("              gets its brief. It no-ops when today's already exists.");
         }
@@ -180,6 +180,10 @@ pub fn install(app: &App, time: &str, task: Option<&str>, desktop: bool) -> Outc
     say!("  DailyBrief.exe setup \"Your City\"    # set the location");
     say!("  DailyBrief.exe run --force --open   # generate one right now");
     say!("  DailyBrief.exe status               # config and last run");
+    say!("  DailyBrief.exe open                 # reopen the latest brief");
+    if let Some(name) = task {
+        say!("  schtasks /Run /TN \"{name}\"     # test the scheduled path");
+    }
     Ok(0)
 }
 
@@ -204,6 +208,19 @@ fn schedule(app: &App, program: &Path, name: &str, at: NaiveTime) -> Result<(), 
         return Err(format!("the task could not be scheduled: {}", why.trim()).into());
     }
     Ok(())
+}
+
+/// ` (next run ...)`, as Task Scheduler itself reports it, or nothing.
+fn next_run(name: &str) -> String {
+    let asked = schtasks(&["/Query", "/TN", name, "/FO", "CSV", "/NH"]).ok().filter(|o| o.ok);
+    let line = asked.map(|o| o.stdout).unwrap_or_default();
+    // "\Daily Brief","29/12/2026 08:00:00","Ready"
+    match line.trim().split("\",\"").nth(1) {
+        Some(when) if when.starts_with(|c: char| c.is_ascii_digit()) => {
+            format!(" (next run {when})")
+        }
+        _ => String::new(),
+    }
 }
 
 /// A daily run with two retries, and one after logon.
@@ -287,7 +304,7 @@ pub fn uninstall(app: &App, task: &str, purge: bool) -> Outcome {
         }
     }
     if purge {
-        for name in ["briefs", "logs", "workspace", "cache", "state.json", "icon.png", "icon.ico"] {
+        for name in ["briefs", "logs", "workspace", "cache", "state.json", "icon.png"] {
             let path = app.home.join(name);
             let gone =
                 if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };

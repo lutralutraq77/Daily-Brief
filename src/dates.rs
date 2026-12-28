@@ -198,87 +198,113 @@ fn zone_hhmm(tz: &str) -> i64 {
     }
 }
 
-/// ISO 8601 in its extended or basic form, with an optional time and offset.
+/// ISO 8601 in every form Python's `datetime.fromisoformat` reads: extended or
+/// basic, by date or by week, with an optional time and offset.
 fn parse_iso(s: &str) -> Option<(NaiveDateTime, TimeDelta)> {
-    let b = s.as_bytes();
-    if !s.is_ascii() || b.len() < 7 {
+    if s.chars().count() < 7 {
         return None;
     }
-    let num = |from: usize, to: usize| -> Option<u32> {
-        let t = s.get(from..to)?;
-        t.bytes().all(|c| c.is_ascii_digit()).then(|| t.parse().ok())?
-    };
-    let year = num(0, 4)? as i32;
-    let dash = b[4] == b'-';
-    let at = 4 + dash as usize;
-    let (date, end) = if b.get(at) == Some(&b'W') {
-        let week = num(at + 1, at + 3)?;
-        let day_at = at + 3 + dash as usize;
-        let has_day = b.get(day_at).is_some_and(u8::is_ascii_digit) && (!dash || b[at + 3] == b'-');
-        let day = if has_day { num(day_at, day_at + 1)? } else { 1 };
-        let day = chrono::Weekday::try_from(day.checked_sub(1)? as u8).ok()?;
-        let end = if has_day { day_at + 1 } else { at + 3 };
-        (NaiveDate::from_isoywd_opt(year, week, day)?, end)
-    } else {
-        let month = num(at, at + 2)?;
-        let day_at = at + 2 + dash as usize;
-        if dash && b.get(at + 2) != Some(&b'-') {
-            return None;
-        }
-        (NaiveDate::from_ymd_opt(year, month, num(day_at, day_at + 2)?)?, day_at + 2)
-    };
-    if year < 1 {
-        return None;
+    let split = iso_date_len(s.as_bytes())?;
+    let date = iso_date(s.as_bytes().get(..split)?)?;
+    let midnight = date.and_time(NaiveTime::MIN);
+    let mut rest = s.get(split..)?.chars();
+    if rest.as_str().is_empty() {
+        return Some((midnight, TimeDelta::zero()));
     }
-    if end == b.len() {
-        return Some((date.and_time(NaiveTime::MIN), TimeDelta::zero()));
-    }
-    let rest = s.get(end + 1..)?; // any single character may separate them
-    let zone_at = rest.find(['+', '-']);
-    let (secs, micros) = iso_clock(&rest[..zone_at.unwrap_or(rest.len())])?;
-    let time = NaiveTime::from_num_seconds_from_midnight_opt(secs, micros * 1000)?;
-    let offset = match zone_at {
-        None => TimeDelta::zero(),
-        Some(i) => {
-            let (secs, micros) = iso_clock(&rest[i + 1..])?;
-            let off = TimeDelta::seconds(secs.into()) + TimeDelta::microseconds(micros.into());
-            if rest.as_bytes()[i] == b'-' { -off } else { off }
-        }
+    rest.next(); // any single character may separate them
+    let rest = rest.as_str().as_bytes();
+    let zone_at = rest.iter().position(|c| matches!(c, b'+' | b'-'));
+    let ([h, m, sec, micros], clean) = iso_clock(&rest[..zone_at.unwrap_or(rest.len())])?;
+    let time = NaiveTime::from_hms_micro_opt(h, m, sec, micros)?;
+    let Some(zone_at) = zone_at else {
+        return clean.then(|| (date.and_time(time), TimeDelta::zero()));
     };
-    Some((date.and_time(time), offset))
+    let ([h, m, sec, micros], true) = iso_clock(&rest[zone_at + 1..])? else { return None };
+    let secs = h * 3600 + m * 60 + sec;
+    // Python takes any offset under a second as none.
+    let micros = if secs == 0 { 0 } else { micros };
+    let offset = TimeDelta::seconds(secs.into()) + TimeDelta::microseconds(micros.into());
+    let offset = if rest[zone_at] == b'-' { -offset } else { offset };
+    (offset.abs() < TimeDelta::days(1)).then(|| (date.and_time(time), offset))
 }
 
-/// `HH[:MM[:SS[.ffffff]]]` or `HH[MM[SS[.ffffff]]]` to (seconds, microseconds).
-fn iso_clock(s: &str) -> Option<(u32, u32)> {
-    let (clock, fraction) = match s.find(['.', ',']) {
-        Some(i) => (&s[..i], Some(&s[i + 1..])),
-        None => (s, None),
-    };
-    let colons = clock.as_bytes().get(2) == Some(&b':');
-    let fields: Vec<&str> = if colons {
-        clock.split(':').collect()
+/// `n` digits starting at `at`.
+fn digits(b: &[u8], at: usize, n: usize) -> Option<u32> {
+    let mut run = b.get(at..at + n)?.iter();
+    run.try_fold(0, |v, c| c.is_ascii_digit().then(|| v * 10 + u32::from(c - b'0')))
+}
+
+/// Where the date stops. A week date may or may not name its day, so what follows
+/// decides.
+fn iso_date_len(b: &[u8]) -> Option<usize> {
+    let digit = |i: usize| b.get(i).is_some_and(u8::is_ascii_digit);
+    Some(match (b[4], b[5]) {
+        _ if b.len() == 7 => 7,
+        (b'-', b'W') => match b.get(8) {
+            Some(b'-') if b.len() == 9 => return None,
+            Some(b'-') if !digit(10) => 10,
+            _ => 8,
+        },
+        (b'-', _) => 10,
+        (b'W', _) => match (7..).find(|i| !digit(*i))? {
+            end if end < 9 => end,
+            end => 7 + end % 2,
+        },
+        _ => 8,
+    })
+}
+
+fn iso_date(b: &[u8]) -> Option<NaiveDate> {
+    let year = digits(b, 0, 4)? as i32;
+    let dash = usize::from(b[4] == b'-');
+    let at = 4 + dash;
+    let dash_at = |i: usize| dash == 0 || b.get(i) == Some(&b'-');
+    let date = if b.get(at) == Some(&b'W') {
+        let week = digits(b, at + 1, 2)?;
+        let day = match b.len() > at + 3 {
+            true if !dash_at(at + 3) => return None,
+            true => digits(b, at + 3 + dash, 1)?,
+            false => 1,
+        };
+        let day = chrono::Weekday::try_from(day.checked_sub(1)? as u8).ok()?;
+        NaiveDate::from_isoywd_opt(year, week, day)?
     } else {
-        (0..clock.len()).step_by(2).map(|i| clock.get(i..i + 2)).collect::<Option<_>>()?
+        let month = digits(b, at, 2)?;
+        if !dash_at(at + 2) {
+            return None;
+        }
+        NaiveDate::from_ymd_opt(year, month, digits(b, at + 2 + dash, 2)?)?
     };
-    if fields.is_empty() || fields.len() > 3 || (fraction.is_some() && fields.len() != 3) {
-        return None;
-    }
-    let mut hms = [0u32; 3];
-    for (slot, field) in hms.iter_mut().zip(&fields) {
-        if field.len() != 2 || !field.bytes().all(|c| c.is_ascii_digit()) {
-            return None;
+    (year > 0 && date.year() <= 9999).then_some(date)
+}
+
+/// `HH[:MM[:SS]]` or `HH[MM[SS]]`, with an optional fraction of a second, to hours,
+/// minutes, seconds and microseconds, and whether nothing else followed.
+fn iso_clock(b: &[u8]) -> Option<([u32; 4], bool)> {
+    let mut out = [0; 4];
+    let mut at = 0;
+    let mut colons = false;
+    for i in 0..3 {
+        out[i] = digits(b, at, 2)?;
+        at += 2;
+        let Some(&c) = b.get(at) else { return Some((out, true)) };
+        if i == 0 {
+            colons = c == b':';
         }
-        *slot = field.parse().ok()?;
-    }
-    if hms[0] > 23 || hms[1] > 59 || hms[2] > 59 {
-        return None;
-    }
-    let mut micros = 0;
-    if let Some(f) = fraction {
-        if f.is_empty() || !f.bytes().all(|c| c.is_ascii_digit()) {
-            return None;
+        if at + 1 == b.len() {
+            return Some((out, false));
         }
-        micros = format!("{f:0<6}")[..6].parse().ok()?;
+        match c {
+            b':' if colons && i < 2 => at += 1,
+            b'.' | b',' => {
+                at += 1;
+                break;
+            }
+            _ if colons => return None,
+            _ => {}
+        }
     }
-    Some((hms[0] * 3600 + hms[1] * 60 + hms[2], micros))
+    let n = (b.len() - at).min(6);
+    out[3] = digits(b, at, n)? * 10u32.pow(6 - n as u32);
+    Some((out, b[at + n..].iter().all(u8::is_ascii_digit)))
 }

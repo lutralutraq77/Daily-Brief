@@ -112,8 +112,9 @@ pub struct Feed {
     pub max_age_hours: i64,
     pub enabled: bool,
     pub skip_titles: Vec<String>,
-    /// Keys this version does not use, kept so that a save does not lose them.
-    extra: Map<String, Value>,
+    /// The entry as config.json has it, so that a save keeps its order and any
+    /// keys this version does not use.
+    saved: Map<String, Value>,
 }
 
 pub const DEFAULT_MAX_ITEMS: usize = 2;
@@ -129,7 +130,7 @@ impl Feed {
             max_age_hours,
             enabled: true,
             skip_titles: Vec::new(),
-            extra: Map::new(),
+            saved: Map::new(),
         }
     }
 
@@ -169,7 +170,9 @@ impl Feed {
         };
         feed.skip_titles =
             skip.iter().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect();
-        feed.extra = map;
+        let filled = ["section", "max_items", "max_age_hours", "enabled", "skip_titles"];
+        feed.saved = filled.map(|key| (key.to_owned(), Value::Null)).into_iter().collect();
+        feed.saved.extend(map);
         Some(feed)
     }
 
@@ -179,7 +182,7 @@ impl Feed {
     }
 
     pub fn to_json(&self) -> Value {
-        let mut m = self.extra.clone();
+        let mut m = self.saved.clone();
         let fields = [
             ("name", json!(self.name)),
             ("url", json!(self.url)),
@@ -189,6 +192,9 @@ impl Feed {
             ("enabled", json!(self.enabled)),
             ("skip_titles", json!(self.skip_titles)),
         ];
+        // A default feed says nothing about titles it does not skip.
+        let silent = m.is_empty() && self.skip_titles.is_empty();
+        let fields = fields.into_iter().filter(|(k, _)| !(silent && *k == "skip_titles"));
         m.extend(fields.map(|(k, v)| (k.to_owned(), v)));
         Value::Object(m)
     }
@@ -384,6 +390,8 @@ pub struct Weather {
     pub sunset: Option<String>,
     pub timezone: String,
     pub units: Units,
+    /// The same numbers untouched, for the Claude engine: 63 is not 63.0.
+    sent: Value,
 }
 
 /// A number that may be missing. Zero is a real value: 0 °C, a 0% chance of rain.
@@ -465,6 +473,16 @@ pub fn read_weather(payload: &Value, today: NaiveDate, units: Units) -> Section 
     let col = |name: &str| &daily[name][i];
     let current = &payload["current"];
     let code = col("weather_code").as_i64();
+    let sent = json!({
+        "high": col("temperature_2m_max"),
+        "low": col("temperature_2m_min"),
+        "precip_prob": col("precipitation_probability_max"),
+        "precip_mm": col("precipitation_sum"),
+        "wind_mph": col("wind_speed_10m_max"),
+        "code": col("weather_code"),
+        "now_temp": current["temperature_2m"],
+        "now_feels": current["apparent_temperature"],
+    });
     Section::ok(Data::Weather(Box::new(Weather {
         for_date: days[i].to_owned(),
         high: col("temperature_2m_max").as_f64(),
@@ -481,6 +499,7 @@ pub fn read_weather(payload: &Value, today: NaiveDate, units: Units) -> Section 
         sunset: clock(col("sunset"), units.clock),
         timezone: payload.get("timezone").map(plain).unwrap_or_default(),
         units,
+        sent,
     })))
 }
 
@@ -934,10 +953,11 @@ pub fn to_json(secs: &Sections) -> Value {
                 })
                 .collect(),
             Data::Weather(w) => json!({
-                "for_date": w.for_date, "high": w.high, "low": w.low,
-                "precip_prob": w.precip_prob, "precip_mm": w.precip, "wind_mph": w.wind,
-                "code": w.code, "condition": w.condition, "now_temp": w.now_temp,
-                "now_feels": w.now_feels, "now_condition": w.now_condition,
+                "for_date": w.for_date, "high": w.sent["high"], "low": w.sent["low"],
+                "precip_prob": w.sent["precip_prob"], "precip_mm": w.sent["precip_mm"],
+                "wind_mph": w.sent["wind_mph"], "code": w.sent["code"],
+                "condition": w.condition, "now_temp": w.sent["now_temp"],
+                "now_feels": w.sent["now_feels"], "now_condition": w.now_condition,
                 "sunrise": w.sunrise, "sunset": w.sunset, "timezone": w.timezone,
                 "units": {
                     "temperature": w.units.temperature,

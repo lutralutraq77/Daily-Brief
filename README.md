@@ -2,7 +2,8 @@
 
 A daily briefing built from keyless public APIs: weather, headlines, a paper of
 the day and a few extras, on one page. It runs on Windows, Linux and Android,
-and tells you with a notification when the page is ready.
+and tells you with a notification when the page is ready. The page and the phone
+app are always dark.
 
 **No credentials. No API keys. No sign-in. No cost.** It is one small Rust
 program with nothing to install beside it.
@@ -68,7 +69,8 @@ files live in `~/.local/share/dailybrief`.
 
 `libnotify` gives you notifications and `xdg-utils` opens the brief; without them
 the program says so and carries on. On other distributions, the release has a
-tarball with the program and the same systemd units.
+tarball with the program and the same systemd units. Unpacked in a folder of your
+own, it keeps its files in that folder.
 
 ### Android
 

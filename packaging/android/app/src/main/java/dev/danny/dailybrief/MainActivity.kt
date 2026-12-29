@@ -117,30 +117,46 @@ private fun RootScreen() {
         }
     }
 
+    // The caller sets `running` first, and it is cleared only once the new status
+    // is in: with either gap, a first run flashes "No brief yet" for a moment.
+    suspend fun makeBrief() {
+        message = null
+        messageIsError = false
+        val result = Brief.run(context)
+        refreshStatus()
+        running = false
+        // Busy is checked first and on its own: it arrives as ok=false but
+        // nothing failed, so the brief already on screen stays exactly as it
+        // is and the user is told what is actually happening.
+        messageIsError = !result.ok && !result.busy
+        message = when {
+            result.busy -> "A brief is already being generated."
+            // A successful run needs no strip under the brief: the brief
+            // itself ends with a "Sources N/N OK" line, so printing the raw
+            // per-section statuses (bankholiday=empty, tech=empty, ...)
+            // repeated that information and permanently ate screen space.
+            // Failures still surface here, which is what the strip is for.
+            result.ok -> null
+            else -> result.error?.lines()?.lastOrNull { it.isNotBlank() }
+                ?: "The brief could not be generated"
+        }
+    }
+
     fun generate() {
         if (running) return
         running = true
-        message = null
-        messageIsError = false
+        scope.launch { makeBrief() }
+    }
+
+    fun saveCity() {
+        val free = !running
+        running = true
         scope.launch {
-            val result = Brief.run(context)
-            running = false
-            // Busy is checked first and on its own: it arrives as ok=false but
-            // nothing failed, so the brief already on screen stays exactly as it
-            // is and the user is told what is actually happening.
-            messageIsError = !result.ok && !result.busy
-            message = when {
-                result.busy -> "A brief is already being generated."
-                // A successful run needs no strip under the brief: the brief
-                // itself ends with a "Sources N/N OK" line, so printing the raw
-                // per-section statuses (bankholiday=empty, tech=empty, ...)
-                // repeated that information and permanently ate screen space.
-                // Failures still surface here, which is what the strip is for.
-                result.ok -> null
-                else -> result.error?.lines()?.lastOrNull { it.isNotBlank() }
-                    ?: "The brief could not be generated"
-            }
+            Brief.setCity(context, cityInput)
+            editingCity = false
             refreshStatus()
+            Scheduler.scheduleDaily(context)
+            if (free) makeBrief() else generate()
         }
     }
 
@@ -177,15 +193,7 @@ private fun RootScreen() {
                 editingCity -> CityPrompt(
                     city = cityInput,
                     onCityChange = { cityInput = it },
-                    onSave = {
-                        scope.launch {
-                            Brief.setCity(context, cityInput)
-                            editingCity = false
-                            refreshStatus()
-                            Scheduler.scheduleDaily(context)
-                            generate()
-                        }
-                    },
+                    onSave = { saveCity() },
                 )
 
                 status.hasBrief -> Column(Modifier.fillMaxSize()) {

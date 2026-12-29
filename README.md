@@ -89,8 +89,8 @@ own, it keeps its files in that folder.
 ### Android
 
 Install the `arm64-v8a` APK from the release. The `x86_64` one is for emulators.
-It updates 3.0.0 in place. Anything older has a different signing key, so uninstall
-that first, which erases its past briefs and your city.
+Version 3.0.1 has a new signing key, so uninstall an older version first. That
+erases its past briefs and your city.
 
 The app is one screen: the page, with buttons to change the city and to make a
 fresh brief. The daily run is at about 08:00, and is retried a few times if
@@ -270,7 +270,7 @@ To sign it, create `packaging/android/keystore.properties`. Android only updates
 an installed app with an APK signed by the same key.
 
 ```properties
-storeFile=dailybrief-release-3.jks
+storeFile=dailybrief-release-4.jks
 storePassword=...
 keyAlias=dailybrief
 keyPassword=...

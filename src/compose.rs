@@ -56,6 +56,14 @@ fn day_phrase(days: i64) -> String {
     }
 }
 
+/// When a story came out: the time, or the day once it is over a week old, so
+/// that a source on its holidays cannot pass for this morning's.
+fn story_time(it: &Item, today: NaiveDate) -> String {
+    let Some(when) = it.when else { return String::new() };
+    let day = local_day(when);
+    if (today - day).num_days() > 7 { short_day(day) } else { local_hhmm(when) }
+}
+
 /// How many sources worked, of how many, and what was wrong with the rest.
 fn tally(secs: &Sections) -> (usize, usize, Vec<(&str, &str)>) {
     let broken: Vec<_> = secs
@@ -104,7 +112,7 @@ fn tldr(cfg: &Config, secs: &Sections) -> String {
     clip(&bits.join(", "), 110).to_owned()
 }
 
-pub fn markdown(cfg: &Config, secs: &Sections, notices: &[String]) -> String {
+pub fn markdown(cfg: &Config, today: NaiveDate, secs: &Sections, notices: &[String]) -> String {
     let mut out = vec![format!("TLDR: {}", tldr(cfg, secs)), String::new()];
     if !notices.is_empty() {
         out.extend(notices.iter().map(|n| format!("> **{n}**")));
@@ -165,8 +173,9 @@ pub fn markdown(cfg: &Config, secs: &Sections, notices: &[String]) -> String {
         out.push(format!("## {}", section_title(cfg, &section)));
         if sec.usable() {
             for it in sec.items() {
-                let when = it.when.map(|w| format!(" {}", local_hhmm(w))).unwrap_or_default();
-                out.push(format!("- **{}**{when} — {}", it.source, md_link(&it.title, &it.link)));
+                let mut source = format!("**{}** {}", it.source, story_time(it, today));
+                source.truncate(source.trim_end().len());
+                out.push(format!("- {source} — {}", md_link(&it.title, &it.link)));
             }
             if !sec.reason.is_empty() {
                 out.push(format!("- *partial: {}*", sec.reason));
@@ -318,9 +327,8 @@ pub fn html(
     for (section, _) in feed_sections(cfg) {
         let Some(sec) = secs.get(&format!("feed:{section}")) else { continue };
         let (main, partial) = if sec.usable() {
-            let list = stories(sec.items(), |it| {
-                join_present(&[&it.source, &it.when.map(local_hhmm).unwrap_or_default()])
-            });
+            let list =
+                stories(sec.items(), |it| join_present(&[&it.source, &story_time(it, today)]));
             let partial = match sec.reason.as_str() {
                 "" => String::new(),
                 why => note(&format!("partial: {}", esc(why))),
@@ -452,4 +460,18 @@ fn weather_card(w: &crate::sources::Weather) -> String {
         r#"<div class="card wx"><div class="wx-top"><div><p class="wx-cond">{}</p><div class="wx-now"><span class="n">{now}</span><span class="u">{}</span></div></div><p class="wx-hl">{summary}</p></div><div class="wx-stats">{cells}</div></div>"#,
         w.condition, u.degree
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_story_over_a_week_old_shows_its_day() {
+        let story = |when: &str| Item { when: when.parse().ok(), ..Item::default() };
+        let today: NaiveDate = "2026-12-29".parse().unwrap();
+        assert_eq!(story_time(&story("2026-12-18T12:10:52Z"), today), "Fri 18 Dec");
+        assert!(story_time(&story("2026-12-23T12:10:52Z"), today).contains(':'));
+        assert_eq!(story_time(&Item::default(), today), "");
+    }
 }

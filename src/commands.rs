@@ -103,7 +103,7 @@ fn generate(app: &App, cfg: &mut Config, today: NaiveDate) -> Brief {
     }
     let markdown = match &written {
         Some(w) => w.markdown.clone(),
-        None => compose::markdown(cfg, &secs, &notices),
+        None => compose::markdown(cfg, today, &secs, &notices),
     };
     let elapsed_s = (started.elapsed().as_secs_f64() * 10.0).round() / 10.0;
     Brief { markdown, secs, notices, elapsed_s, claude: written }

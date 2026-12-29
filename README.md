@@ -147,7 +147,7 @@ the location since the last run.
 |---|---|
 | Weather | Open-Meteo forecast |
 | Science | Phys.org and Guardian Science, 3 items |
-| Climate | Carbon Brief, 2 items from the last week |
+| Climate | Carbon Brief, 2 items from the last three weeks, as it closes over Christmas |
 | Nature | Nature, 1 item from the last week, corrections left out |
 | Film & series | Variety and Hollywood Reporter, 1 each |
 | Tech | Hacker News, 2 stories over 100 points |
@@ -237,7 +237,8 @@ cargo test
 
 The tests need no network. `tests/golden` holds what version 2.0.0, which was
 written in Python, answered for about 1,000 awkward inputs and for one whole brief.
-The Rust must give the same answers.
+The Rust must give the same answers, except that Carbon Brief may now be three weeks
+quiet instead of one.
 
 | Where | What |
 |---|---|

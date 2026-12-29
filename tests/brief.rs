@@ -67,7 +67,7 @@ fn page_and_markdown_match_version_2() {
     secs.insert("bankholiday".into(), holidays);
 
     let notices = ["System clock is 45 min off <network> time".to_owned()];
-    let md = compose::markdown(&cfg, &secs, &notices);
+    let md = compose::markdown(&cfg, today, &secs, &notices);
     assert_eq!(md, golden("expected.md"));
 
     let (tldr, _) = markdown::split_tldr(&md);

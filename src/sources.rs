@@ -213,9 +213,10 @@ pub fn default_feeds() -> Vec<Feed> {
     vec![
         Feed::new("Phys.org", "https://phys.org/rss-feed/", "science", 2, 24),
         Feed::new("Guardian Science", "https://www.theguardian.com/science/rss", "science", 1, 24),
-        // An analysis desk, not a wire: its widest measured gap between posts
-        // was 146 hours, so a day's window would leave this section empty.
-        Feed::new("Carbon Brief", "https://www.carbonbrief.org/feed/", "climate", 2, 168),
+        // An analysis desk, not a wire, and it closes over Christmas: 356 hours
+        // between posts in 2025-26, and over a week five other times since mid
+        // 2024. Three weeks covers that and still catches a feed that has died.
+        Feed::new("Carbon Brief", "https://www.carbonbrief.org/feed/", "climate", 2, 504),
         nature,
         Feed::new("Variety", "https://variety.com/feed/", "film", 1, 24),
         Feed::new("Hollywood Reporter", "https://www.hollywoodreporter.com/feed/", "film", 1, 24),
@@ -993,6 +994,21 @@ pub fn to_json(secs: &Sections) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn carbon_brief_may_close_for_christmas_but_not_for_good() {
+        let feeds: Vec<Feed> =
+            default_feeds().into_iter().filter(|f| f.section == "climate").collect();
+        let posted: When = "2025-12-18T14:15:27Z".parse().unwrap();
+        let story =
+            Item { title: "Last of the year".into(), when: Some(posted), ..Item::default() };
+        let after = |hours| {
+            merge_feeds(&feeds, vec![Ok(vec![story.clone()])], posted + TimeDelta::hours(hours))
+        };
+        assert_eq!(after(355).items().len(), 1);
+        assert_eq!(after(24 * 22).status, Status::Failed);
+        assert_eq!(after(24 * 22).reason, "Carbon Brief: stale (newest 22d)");
+    }
 
     #[test]
     fn a_stalled_collector_does_not_hold_the_run() {

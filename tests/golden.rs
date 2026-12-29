@@ -1,7 +1,8 @@
 //! The parsing and formatting functions must keep answering exactly as version
 //! 2.0.0 did. Each line of `golden/functions.jsonl` is `[function, arguments,
 //! answer]`, recorded from that version's Python code with awkward, partly
-//! random input.
+//! random input. One answer has changed on purpose since: the default Carbon
+//! Brief feed allows 504 hours, not 168.
 
 use chrono::NaiveDate;
 use dailybrief::sources::{self, Section, Sections, Units};

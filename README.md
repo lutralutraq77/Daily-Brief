@@ -13,6 +13,20 @@ not, you get the same data laid out by the program itself.
 
 ---
 
+## Download
+
+Everything is on the [latest release](https://github.com/lutralutraq77/Daily-Brief/releases/latest).
+
+| For | File |
+|---|---|
+| Windows | `DailyBrief-3.0.0-windows.zip` |
+| Android phones, 7.0 or newer | `DailyBrief-3.0.0-arm64-v8a.apk` |
+| Android emulators | `DailyBrief-3.0.0-x86_64.apk` |
+| Linux, x86_64 | `dailybrief-3.0.0-linux-x86_64.tar.gz` |
+| Arch Linux | Build it from this repository, as below |
+
+---
+
 ## Setup
 
 ```bash
@@ -75,6 +89,8 @@ own, it keeps its files in that folder.
 ### Android
 
 Install the `arm64-v8a` APK from the release. The `x86_64` one is for emulators.
+Version 3.0.0 has a new signing key, so uninstall an older version first. That
+erases its past briefs and your city.
 
 The app is one screen: the page, with buttons to change the city and to make a
 fresh brief. The daily run is at about 08:00, and is retried a few times if
@@ -220,7 +236,7 @@ cargo test
 ```
 
 The tests need no network. `tests/golden` holds what version 2.0.0, which was
-written in Python, answered for almost 1,000 awkward inputs and for one whole brief.
+written in Python, answered for about 1,000 awkward inputs and for one whole brief.
 The Rust must give the same answers.
 
 | Where | What |
@@ -253,7 +269,7 @@ To sign it, create `packaging/android/keystore.properties`. Android only updates
 an installed app with an APK signed by the same key.
 
 ```properties
-storeFile=dailybrief-release.jks
+storeFile=dailybrief-release-3.jks
 storePassword=...
 keyAlias=dailybrief
 keyPassword=...

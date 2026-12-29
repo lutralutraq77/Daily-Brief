@@ -5,7 +5,7 @@
 #     cd packaging/arch && makepkg -si
 
 pkgname=dailybrief
-pkgver=3.0.0
+pkgver=3.0.1
 pkgrel=1
 pkgdesc="Credential-free morning briefing: weather, headlines and papers"
 arch=('x86_64' 'aarch64')

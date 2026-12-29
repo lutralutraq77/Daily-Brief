@@ -19,10 +19,10 @@ Everything is on the [latest release](https://github.com/lutralutraq77/Daily-Bri
 
 | For | File |
 |---|---|
-| Windows | `DailyBrief-3.0.0-windows.zip` |
-| Android phones, 7.0 or newer | `DailyBrief-3.0.0-arm64-v8a.apk` |
-| Android emulators | `DailyBrief-3.0.0-x86_64.apk` |
-| Linux, x86_64 | `dailybrief-3.0.0-linux-x86_64.tar.gz` |
+| Windows | `DailyBrief-3.0.1-windows.zip` |
+| Android phones, 7.0 or newer | `DailyBrief-3.0.1-arm64-v8a.apk` |
+| Android emulators | `DailyBrief-3.0.1-x86_64.apk` |
+| Linux, x86_64 | `dailybrief-3.0.1-linux-x86_64.tar.gz` |
 | Arch Linux | Build it from this repository, as below |
 
 ---
@@ -89,8 +89,8 @@ own, it keeps its files in that folder.
 ### Android
 
 Install the `arm64-v8a` APK from the release. The `x86_64` one is for emulators.
-Version 3.0.0 has a new signing key, so uninstall an older version first. That
-erases its past briefs and your city.
+It updates 3.0.0 in place. Anything older has a different signing key, so uninstall
+that first, which erases its past briefs and your city.
 
 The app is one screen: the page, with buttons to change the city and to make a
 fresh brief. The daily run is at about 08:00, and is retried a few times if

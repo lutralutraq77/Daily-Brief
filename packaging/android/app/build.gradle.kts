@@ -74,8 +74,8 @@ android {
         targetSdk = 35
         // versionCode must increase or Android refuses to install the new APK
         // over the old one -- it is the only field the installer compares.
-        versionCode = 9
-        versionName = "3.0.0"
+        versionCode = 10
+        versionName = "3.0.1"
 
         // ABIs are declared per flavour below, not here.
     }
